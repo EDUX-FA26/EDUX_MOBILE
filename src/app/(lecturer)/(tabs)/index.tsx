@@ -6,21 +6,19 @@ import { Layers, PlusCircle, Sparkles } from 'lucide-react-native';
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
 import { Badge, Button, Card, SectionTitle } from '../../../components/ui/Primitives';
-import { EmptyView, ErrorView, LoadingView, StatTile } from '../../../components/ui/StateViews';
+import { EmptyView, LoadingView, StatTile } from '../../../components/ui/StateViews';
 import { DashboardApi } from '../../../services/api/dashboard.service';
-import { ClassApi } from '../../../services/api/studentAcademic.service';
-import { useAuthStore } from '../../../store/authStore';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
-import { extractApiErrorMessage } from '../../../config/api';
+import { ApiErrorView } from '../../../components/ui/WorkspaceScreen';
 import { SPACING } from '../../../theme/tokens';
 
 export default function LecturerDashboardScreen() {
-  const { user } = useAuthStore();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const vi = language === 'vi';
 
   const dashQuery = useQuery({
     queryKey: ['dashboard', 'lecturer', currentTenant?.schoolId],
@@ -32,27 +30,19 @@ export default function LecturerDashboardScreen() {
     queryFn: () => DashboardApi.getDashboardNotifications(),
   });
 
-  const classesQuery = useQuery({
-    queryKey: ['lecturer', 'classes', currentTenant?.schoolId, user?.id],
-    queryFn: () => ClassApi.getMyClasses({ lecturerId: user?.id }),
-  });
-
-  if (dashQuery.isLoading) return <LoadingView />;
+    if (dashQuery.isLoading) return <LoadingView />;
 
   const dashData = dashQuery.data?.data || dashQuery.data || {};
   const stats = dashData?.statistics || {};
   const recentSubs = Array.isArray(dashData?.recentSubmissions) ? dashData.recentSubmissions : [];
-  const classesRaw = classesQuery.data?.data?.classes || classesQuery.data?.data || [];
-  const classes = Array.isArray(classesRaw) ? classesRaw : [];
   const unreadCount = Number(notifQuery.data?.data?.unreadCount ?? notifQuery.data?.unreadCount ?? 0);
 
   return (
     <ScreenContainer
-      refreshing={dashQuery.isRefetching || classesQuery.isRefetching}
+      
       onRefresh={() => {
         dashQuery.refetch();
         notifQuery.refetch();
-        classesQuery.refetch();
       }}
     >
       <AppHeader
@@ -65,14 +55,14 @@ export default function LecturerDashboardScreen() {
       />
 
       {dashQuery.isError ? (
-        <ErrorView message={extractApiErrorMessage(dashQuery.error)} onRetry={() => dashQuery.refetch()} />
+        <ApiErrorView error={dashQuery.error} onRetry={() => void dashQuery.refetch()} />
       ) : null}
 
       <View style={styles.grid}>
-        <StatTile label={t.lecturer.tabClasses} value={stats.totalClasses ?? classes.length} />
+        <StatTile label={t.lecturer.tabClasses} value={stats.totalClasses ?? '—'} />
         <StatTile
           label={t.lecturer.needGrading}
-          value={stats.pendingSubmissions ?? stats.ungradedCount ?? recentSubs.length}
+          value={stats.pendingSubmissions ?? '—'}
           accent={colors.warning}
         />
       </View>
@@ -85,7 +75,7 @@ export default function LecturerDashboardScreen() {
               {t.lecturer.aiAdvisor}
             </Text>
             <Text style={{ fontSize: 12, color: colors.textMuted }}>
-              Class Health & AI Rubric Audit Insights
+              {vi ? 'Theo dõi tình hình lớp và kết quả đối chiếu AI' : 'Review class health and AI audit results'}
             </Text>
           </View>
         </View>
@@ -113,7 +103,7 @@ export default function LecturerDashboardScreen() {
       />
 
       <SectionTitle title={t.lecturer.needGrading} />
-      {recentSubs.length === 0 ? (
+      {!dashQuery.isSuccess ? null : recentSubs.length === 0 ? (
         <EmptyView title={t.common.empty} />
       ) : (
         <View style={{ gap: SPACING.sm }}>
@@ -123,7 +113,6 @@ export default function LecturerDashboardScreen() {
               onPress={() =>
                 router.push({
                   pathname: `/(lecturer)/grading/${sub.id}`,
-                  params: { assignmentId: String(sub.assignment_id || '') },
                 } as never)
               }
             >
@@ -137,7 +126,7 @@ export default function LecturerDashboardScreen() {
                       {String(sub.assignment_title || 'Assignment')}
                     </Text>
                   </View>
-                  <Badge label={String(sub.status || 'submitted')} tone="warning" />
+                  <Badge label={sub.status === 'late' ? (vi ? 'Nộp muộn' : 'Late') : sub.status === 'resubmitted' ? (vi ? 'Đã nộp lại' : 'Resubmitted') : (vi ? 'Đã nộp' : 'Submitted')} tone="warning" />
                 </View>
               </Card>
             </Pressable>

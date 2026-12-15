@@ -1,13 +1,11 @@
+import React from 'react';
 import { Stack } from 'expo-router';
 import { RoleGuard } from '../../components/guards/RoleGuard';
-import { PortalShell } from '../../components/ui/PortalShell';
 
-export default function Layout() {
+export default function SuperadminLayout() {
   return (
     <RoleGuard allowedRoles={['superadmin']}>
-      <PortalShell role="superadmin">
-        <Stack screenOptions={{ headerShown: false }} />
-      </PortalShell>
+      <Stack screenOptions={{ headerShown: false }} />
     </RoleGuard>
   );
 }

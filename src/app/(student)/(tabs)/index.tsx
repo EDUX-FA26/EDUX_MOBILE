@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CheckSquare,
   Flame,
+  FileText,
   Layers,
   Sparkles,
   Timer,
@@ -14,22 +15,21 @@ import {
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
 import { Badge, Button, Card, SectionTitle } from '../../../components/ui/Primitives';
-import { EmptyView, ErrorView, LoadingView, StatTile } from '../../../components/ui/StateViews';
+import { EmptyView, LoadingView, StatTile } from '../../../components/ui/StateViews';
 import { DashboardApi } from '../../../services/api/dashboard.service';
 import { LearningApi } from '../../../services/api/learning.service';
-import { AssignmentApi } from '../../../services/api/studentAcademic.service';
 import { useAuthStore } from '../../../store/authStore';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
-import { extractApiErrorMessage } from '../../../config/api';
+import { ApiErrorView } from '../../../components/ui/WorkspaceScreen';
 import { RADIUS, SPACING } from '../../../theme/tokens';
 
 export default function StudentDashboardScreen() {
   const { user } = useAuthStore();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
 
   const dashQuery = useQuery({
     queryKey: ['dashboard', 'student', currentTenant?.schoolId],
@@ -46,17 +46,11 @@ export default function StudentDashboardScreen() {
     queryFn: () => LearningApi.getActiveStudyPlan(),
   });
 
-  const assignmentsQuery = useQuery({
-    queryKey: ['assignments', 'upcoming', currentTenant?.schoolId],
-    queryFn: () => AssignmentApi.list({ limit: 6, page: 1 }),
-  });
-
-  const isRefreshing = dashQuery.isRefetching || assignmentsQuery.isRefetching;
+  const isRefreshing = dashQuery.isRefetching || notifQuery.isRefetching || studyPlanQuery.isRefetching;
   const handleRefresh = () => {
     dashQuery.refetch();
     notifQuery.refetch();
     studyPlanQuery.refetch();
-    assignmentsQuery.refetch();
   };
 
   if (dashQuery.isLoading) {
@@ -65,14 +59,11 @@ export default function StudentDashboardScreen() {
 
   const dashData = dashQuery.data?.data || dashQuery.data || {};
   const stats = dashData?.statistics || {};
-  const recentAssignments = Array.isArray(dashData?.recentAssignments)
-    ? dashData.recentAssignments
-    : Array.isArray(assignmentsQuery.data?.data)
-      ? assignmentsQuery.data.data
-      : [];
+  const recentAssignments = Array.isArray(dashData?.recentAssignments) ? dashData.recentAssignments : [];
+  const vi = language === 'vi';
 
   const unreadCount = Number(notifQuery.data?.data?.unreadCount ?? notifQuery.data?.unreadCount ?? 0);
-  const activePlan = studyPlanQuery.data?.data || studyPlanQuery.data || null;
+  const activePlan = studyPlanQuery.data?.data ?? null;
   const planDays = Array.isArray(activePlan?.days) ? activePlan.days : [];
   const completedDays = planDays.filter((d: { status?: string }) => d.status === 'completed').length;
 
@@ -88,7 +79,7 @@ export default function StudentDashboardScreen() {
       />
 
       {dashQuery.isError ? (
-        <ErrorView message={extractApiErrorMessage(dashQuery.error)} onRetry={handleRefresh} />
+        <ApiErrorView error={dashQuery.error} onRetry={handleRefresh} />
       ) : null}
 
       <Card highlighted>
@@ -104,19 +95,46 @@ export default function StudentDashboardScreen() {
               {activePlan ? t.student.continueLearning : t.student.generatePlan}
             </Text>
           </View>
-          <Sparkles size={28} color={colors.primary} />
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 16,
+              backgroundColor: colors.card,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Sparkles size={26} color={colors.primary} />
+          </View>
         </View>
+        {planDays.length > 0 ? (
+          <View style={{ gap: 4 }}>
+            <View style={{ height: 8, borderRadius: 99, backgroundColor: colors.card, overflow: 'hidden' }}>
+              <View
+                style={{
+                  height: 8,
+                  borderRadius: 99,
+                  backgroundColor: colors.primary,
+                  width: `${Math.min(100, Math.round((completedDays / planDays.length) * 100))}%`,
+                }}
+              />
+            </View>
+          </View>
+        ) : null}
         <Button
           label={activePlan ? t.student.continueLearning : t.student.generatePlan}
           onPress={() => router.push('/(student)/learning/study-planner' as never)}
         />
       </Card>
 
+      {studyPlanQuery.isError ? <ApiErrorView error={studyPlanQuery.error} onRetry={() => void studyPlanQuery.refetch()} /> : null}
+
       <View style={styles.statsGrid}>
-        <StatTile label={t.student.tabClasses} value={stats.totalClasses ?? stats.total_classes ?? 0} />
+        <StatTile label={t.student.tabClasses} value={stats.totalClasses ?? '—'} />
         <StatTile
           label={t.student.upcomingDeadlines}
-          value={stats.pendingAssignments ?? stats.pending_assignments ?? recentAssignments.length}
+          value={stats.pendingAssignments ?? '—'}
           accent={colors.warning}
         />
       </View>
@@ -155,19 +173,24 @@ export default function StudentDashboardScreen() {
         />
       </View>
 
+      <Button variant="secondary" icon={<FileText size={18} color={colors.primary} />}
+        label={language === 'vi' ? 'Bài nộp của tôi' : 'My submissions'}
+        onPress={() => router.push('/(student)/submissions' as never)} />
+
       <SectionTitle
-        title={t.student.upcomingDeadlines}
+        title={vi ? 'Bài tập trong các lớp' : 'Assignments across your classes'}
         actionLabel={t.common.viewAll}
         onAction={() => router.push('/(student)/(tabs)/classes' as never)}
       />
 
-      {recentAssignments.length === 0 ? (
+      {!dashQuery.isSuccess ? null : recentAssignments.length === 0 ? (
         <EmptyView title={t.common.empty} />
       ) : (
         <View style={{ gap: SPACING.sm }}>
           {recentAssignments.slice(0, 5).map((item: Record<string, unknown>) => {
             const assignId = String(item.id || item.assignment_id || '');
-            const status = String(item.submission_status || item.status || 'pending');
+            const submitted = item.is_submitted === true;
+            const status = submitted ? (vi ? 'Đã nộp' : 'Submitted') : (vi ? 'Chưa nộp' : 'Not submitted');
             return (
               <Pressable
                 key={assignId}
@@ -186,14 +209,14 @@ export default function StudentDashboardScreen() {
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                           <CalendarClock size={12} color={colors.textMuted} />
                           <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                            {new Date(String(item.deadline)).toLocaleDateString()}
+                            {new Date(String(item.deadline)).toLocaleDateString(vi ? 'vi-VN' : 'en-US')}
                           </Text>
                         </View>
                       ) : null}
                     </View>
                     <Badge
                       label={status}
-                      tone={status === 'graded' ? 'success' : status === 'submitted' ? 'info' : 'warning'}
+                      tone={submitted ? 'success' : 'warning'}
                     />
                   </View>
                 </Card>

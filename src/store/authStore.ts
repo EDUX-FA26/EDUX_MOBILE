@@ -3,7 +3,8 @@ import { AuthService } from '../services/api/auth.service';
 import { secureStorage, StoredUser } from '../services/storage/secureStorage';
 import { prefsStorage } from '../services/storage/prefsStorage';
 import {
-  clearActiveSchoolId,
+  getSessionRevision,
+  invalidateSession,
   setInMemoryAccessToken,
 } from './tenantSession';
 import { clearAllTenantQueries } from '../config/queryClient';
@@ -29,19 +30,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
   const clearSessionState = async () => {
     const prevUserId = get().user?.id;
     disconnectSocket();
-    clearActiveSchoolId();
-    setInMemoryAccessToken(null);
+    invalidateSession();
     clearAllTenantQueries();
     clearDownloadedFileCache();
+    set({ user: null, accessToken: null, error: null, isLoading: false });
     await secureStorage.clearSession();
     if (prevUserId) {
       await prefsStorage.clearSelectedSchoolId(prevUserId).catch(() => {});
     }
-    set({
-      user: null,
-      accessToken: null,
-      error: null,
-    });
   };
 
   registerUnauthorizedHandler(clearSessionState);
@@ -55,11 +51,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
     error: null,
 
     async bootstrap() {
+      const revision = getSessionRevision();
       try {
         const [token, user] = await Promise.all([
           secureStorage.getAccessToken(),
           secureStorage.getUser(),
         ]);
+        if (revision !== getSessionRevision()) return;
         if (token && user) {
           setInMemoryAccessToken(token);
           set({ accessToken: token, user, bootstrapped: true });
@@ -73,20 +71,26 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async login(identifier, password) {
-      set({ isLoading: true, error: null });
+      const revision = invalidateSession();
+      disconnectSocket();
+      clearAllTenantQueries();
+      clearDownloadedFileCache();
+      set({ user: null, accessToken: null, isLoading: true, error: null });
       try {
+        await secureStorage.clearSession();
+        if (revision !== getSessionRevision()) return { ok: false };
         const res = await AuthService.login(identifier.trim(), password);
         const session = res?.data;
         if (!session?.accessToken || !session?.user) {
           throw new Error('Phản hồi đăng nhập không hợp lệ.');
         }
-        clearActiveSchoolId();
-        clearAllTenantQueries();
+        if (revision !== getSessionRevision()) return { ok: false };
         await secureStorage.setSession({
           accessToken: session.accessToken,
           refreshToken: session.refreshToken,
           user: session.user,
         });
+        if (revision !== getSessionRevision()) return { ok: false };
         setInMemoryAccessToken(session.accessToken);
         set({
           user: session.user,
@@ -96,6 +100,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return { ok: true, user: session.user };
       } catch (err) {
+        if (revision !== getSessionRevision()) return { ok: false };
         const msg = extractApiErrorMessage(err, 'Đăng nhập thất bại. Vui lòng kiểm tra thông tin.');
         set({ isLoading: false, error: msg });
         return { ok: false, error: msg };
@@ -103,20 +108,26 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async googleLogin(credential) {
-      set({ isLoading: true, error: null });
+      const revision = invalidateSession();
+      disconnectSocket();
+      clearAllTenantQueries();
+      clearDownloadedFileCache();
+      set({ user: null, accessToken: null, isLoading: true, error: null });
       try {
+        await secureStorage.clearSession();
+        if (revision !== getSessionRevision()) return { ok: false };
         const res = await AuthService.googleLogin(credential);
         const session = res?.data;
         if (!session?.accessToken || !session?.user) {
           throw new Error('Phản hồi Google Login không hợp lệ.');
         }
-        clearActiveSchoolId();
-        clearAllTenantQueries();
+        if (revision !== getSessionRevision()) return { ok: false };
         await secureStorage.setSession({
           accessToken: session.accessToken,
           refreshToken: session.refreshToken,
           user: session.user,
         });
+        if (revision !== getSessionRevision()) return { ok: false };
         setInMemoryAccessToken(session.accessToken);
         set({
           user: session.user,
@@ -126,6 +137,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return { ok: true, user: session.user };
       } catch (err) {
+        if (revision !== getSessionRevision()) return { ok: false };
         const msg = extractApiErrorMessage(err, 'Đăng nhập Google thất bại.');
         set({ isLoading: false, error: msg });
         return { ok: false, error: msg };
@@ -133,11 +145,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async updateUser(user) {
+      const revision = getSessionRevision();
+      if (get().user?.id !== user.id) return;
       await secureStorage.setUser(user);
-      set({ user });
+      if (revision === getSessionRevision()) set({ user });
     },
 
     async logout() {
+      const revision = getSessionRevision();
       try {
         if (get().accessToken) {
           await AuthService.logout();
@@ -145,7 +160,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       } catch {
         // Clear local session regardless of server response
       } finally {
-        await clearSessionState();
+        if (revision === getSessionRevision()) await clearSessionState();
       }
     },
 

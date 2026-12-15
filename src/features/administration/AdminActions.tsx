@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { router } from 'expo-router';
 import { Alert, Text } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ChipBar, InputField } from '../../components/ui/Primitives';
 import { ItemCard, ItemList, MutationError, WorkspaceScreen, listRows, useCopy } from '../../components/ui/WorkspaceScreen';
-import { AdminApi, SemesterApi, SubjectApi } from '../../services/api/admin.service';
+import { AdminApi, SemesterApi, SubjectApi, TopicApi } from '../../services/api/admin.service';
 import { PlatformApi } from '../../services/api/platform.service';
 import { SchoolContextService } from '../../services/api/auth.service';
 import { pickDocumentAsset } from '../../utils/fileHelper';
@@ -20,6 +21,7 @@ type Field = {
   label: [string, string];
   required?: boolean;
   secret?: boolean;
+  multiline?: boolean;
   choices?: { key: string; label: string }[];
 };
 
@@ -50,6 +52,8 @@ function Feedback({ operation, copy }: { operation: ReturnType<typeof useSave>; 
   return <ItemCard title={failed.length ? copy('Có dòng bị bỏ qua', 'Some rows were skipped') : copy('Đã lưu thay đổi', 'Changes saved')}
     detail={[
       operation.data.message,
+      (result?.verification?.emailSent ?? result?.emailSent) === false ? copy('Email chưa gửi được. Hãy gửi lại từ chi tiết cơ sở.', 'Email delivery failed. Resend from campus details.') : null,
+      result?.managerNotified === false ? copy('Đã lưu yêu cầu. Chưa có Manager để nhận thông báo.', 'Request saved. No Manager is available to notify.') : null,
       result?.importedClasses == null ? null : copy('Lớp ', 'Classes ') + result.importedClasses + ' · ' +
         copy('Ghi danh ', 'Enrollments ') + result.importedMembers,
       failed.length ? copy('Số dòng bị bỏ qua ', 'Skipped rows ') + failed.length : null,
@@ -75,7 +79,7 @@ function RecordForm({ title, fields, save, prefix, initial = {}, close, submit }
       <ChipBar items={field.choices} selectedKey={values[field.key] ?? ''}
         onSelect={key => setValues(previous => ({ ...previous, [field.key]: key }))} />
     </ItemCard> : <InputField key={field.key} label={copy(...field.label) + (field.required ? ' *' : '')}
-      value={values[field.key] ?? ''} secureTextEntry={field.secret}
+      value={values[field.key] ?? ''} secureTextEntry={field.secret} multiline={field.multiline}
       autoCapitalize={field.secret || field.key.includes('email') ? 'none' : 'sentences'}
       autoCorrect={!field.secret && !field.key.includes('email')}
       onChangeText={value => setValues(previous => ({ ...previous, [field.key]: value }))} />)}
@@ -130,6 +134,7 @@ function SectionActions({ role, section, prefix, settings }: {
   const { colors } = useAppTheme();
   const [open, setOpen] = useState(false);
   const operation = useSave(prefix);
+  const refreshTenant = useSchoolStore(state => state.refreshTenant);
   const props = { prefix, title: copy('Tạo mới', 'Create new'), close: () => setOpen(false) };
   const labels = [{ key: 'student', label: copy('Sinh viên', 'Student') }, { key: 'lecturer', label: copy('Giảng viên', 'Lecturer') }];
   const broadcasts = [{ key: 'all', label: copy('Tất cả', 'Everyone') }, ...labels,
@@ -150,6 +155,7 @@ function SectionActions({ role, section, prefix, settings }: {
   });
 
   if (section === 'broadcast') {
+    if (role === 'manager') return <ManagerBroadcast prefix={prefix} />;
     return <RecordForm prefix={prefix} title={copy('Đối tượng nhận thông báo', 'Notification recipients')}
       fields={[{ ...field('target', 'Người nhận', 'Recipients', true), choices: broadcasts },
         field('title', 'Tiêu đề', 'Title', true), field('message', 'Nội dung', 'Message', true)]}
@@ -158,7 +164,7 @@ function SectionActions({ role, section, prefix, settings }: {
         ? AdminApi.broadcastNotification({ title: text(v, 'title'), message: text(v, 'message'), target: v.target as 'all' | 'student' | 'lecturer' | 'school_admin' })
         : PlatformApi.broadcastNotification({ title: text(v, 'title'), message: text(v, 'message'), target: v.target as 'all' | 'student' | 'lecturer' | 'school_admin' | 'manager' })} />;
   }
-  if (!allowed.includes(section)) return null;
+  if (!allowed.includes(section) || (section === 'schools' && role !== 'superadmin')) return null;
   const settingsFields = [name, field('display_name', 'Tên hiển thị', 'Display name'), field('logo_url', 'URL logo', 'Logo URL'),
     field('address', 'Địa chỉ', 'Address'), field('contact_email', 'Email liên hệ', 'Contact email'),
     field('contact_phone', 'Điện thoại', 'Phone'), field('description', 'Mô tả', 'Description'), field('website', 'Website', 'Website')];
@@ -183,18 +189,192 @@ function SectionActions({ role, section, prefix, settings }: {
     {open && section === 'managers' ? <RecordForm {...props}
       fields={[fullName, email, field('username', 'Tên đăng nhập', 'Username', true), { ...password, required: true }]}
       save={v => PlatformApi.createManager({ fullName: text(v, 'full_name'), email: text(v, 'email'), username: text(v, 'username'), password: v.password })} /> : null}
-    {open && section === 'schools' ? <ItemCard title={copy('Khởi tạo trường', 'Provision school')}
-      detail={copy('Hệ thống cấp mã trường. Sau khi tạo, mở trường trong danh sách để gửi lời mời School Admin.', 'The system assigns a school code. After creation, open the school in the list to invite a School Admin.')}>
-      <Button label={copy('Tạo trường', 'Create school')} loading={operation.isPending}
-        onPress={() => confirm(copy('Tạo trường mới?', 'Create a school?'), '', copy, () => operation.mutate(() => PlatformApi.createSchool({})))} />
-      <Button label={copy('Đóng', 'Close')} variant="ghost" onPress={props.close} />
-      <Feedback operation={operation} copy={copy} />
-    </ItemCard> : null}
+    {open && section === 'schools' ? <RecordForm {...props} title={copy('Tạo cơ sở FPT', 'Create FPT campus')}
+      fields={[code, name, field('address', 'Địa chỉ', 'Address', true), field('representativeEmail', 'Email đại diện / School Admin', 'Representative / School Admin email', true),
+        field('projectedStudentCount', 'Số sinh viên dự kiến', 'Projected students', true)]}
+      save={v => {
+        const count = Number(v.projectedStudentCount);
+        if (!Number.isInteger(count) || count < 1 || count > 10_000_000) throw new Error(copy('Số sinh viên dự kiến không hợp lệ.', 'Projected student count is invalid.'));
+        return PlatformApi.createSchool({ code: text(v, 'code').toUpperCase(), name: text(v, 'name'), address: text(v, 'address'),
+          representativeEmail: text(v, 'representativeEmail'), projectedStudentCount: count });
+      }} /> : null}
     {open && section === 'plans' ? <PlanForm prefix={prefix} close={props.close} /> : null}
     {open && section === 'settings' && settings ? <RecordForm {...props} title={copy('Hồ sơ trường', 'School profile')}
       fields={settingsFields} initial={Object.fromEntries(settingsFields.map(f => [f.key, String(settings[f.key] ?? '')]))}
-      save={v => settings.setup_completed ? SchoolContextService.updateSchoolSettings(v) : SchoolContextService.completeSchoolSetup(v)} /> : null}
+      save={async v => {
+        if (settings.setup_completed) return SchoolContextService.updateSchoolSettings(v);
+        const id = getActiveSchoolId();
+        const result = await SchoolContextService.completeSchoolSetup(v);
+        const tenant = await refreshTenant();
+        if (tenant?.schoolId === id && tenant.setupCompleted && !tenant.academicAccess) router.replace('/school-admin/billing' as never);
+        return result;
+      }} /> : null}
     {open && section === 'settings' && !settings ? <Text style={{ color: colors.textSecondary }}>{copy('Không tìm thấy hồ sơ trường.', 'School profile unavailable.')}</Text> : null}
+  </>;
+}
+
+function CampusOperations({ role, row, prefix }: { role: PortalRole; row: Row; prefix: readonly unknown[] }) {
+  const copy = useCopy();
+  const superadmin = role === 'superadmin';
+  const id = String(row.id);
+  const primary = String(row.deployment_representative_email ?? '');
+  const verified = Boolean(row.deployment_verified_at);
+  const openStatus = row.status === 'active' || row.status === 'pending_setup';
+  const [panel, select] = useState<'edit' | 'assign' | 'history' | 'contact' | 'proposal' | 'invite' | 'support' | 'lock' | 'suspend'>();
+  const operation = useSave(prefix);
+  const managers = useQuery({
+    queryKey: [...prefix, 'assignment-choices'],
+    queryFn: () => PlatformApi.getManagers({ limit: 100, status: 'true' }),
+    enabled: superadmin && panel === 'assign',
+  });
+  const history = useQuery({
+    queryKey: [...prefix, 'assignments', id], queryFn: () => PlatformApi.getAssignments(id),
+    enabled: superadmin && panel === 'history',
+  });
+  const plans = useQuery({
+    queryKey: [...prefix, 'proposals'], queryFn: () => PlatformApi.getPlans(false),
+    enabled: role === 'manager' && panel === 'proposal',
+  });
+  const close = () => select(undefined);
+  const show = (label: string, key: NonNullable<typeof panel>) =>
+    <Button key={key} label={label} variant="outline" onPress={() => select(panel === key ? undefined : key)} />;
+  const action = (label: string, run: Job) => <Button label={label} variant="outline" disabled={operation.isPending}
+    onPress={() => confirm(label, String(row.name ?? ''), copy, () => operation.mutate(run))} />;
+  const contactFields = [
+    field('address', 'Địa chỉ', 'Address', true),
+    field('contactEmail', 'Email liên hệ', 'Contact email', true),
+    field('contactPhone', 'Điện thoại', 'Phone'),
+  ];
+  const canInvite = openStatus && (primary ? role === 'manager' && verified && row.invitation_status !== 'accepted'
+    : role === 'manager' ? Boolean(row.fpt_approved_at) : Boolean(row.campus_initialized_at));
+  const status = {
+    confirmed: copy('Đã xác nhận', 'Confirmed'),
+    pending: copy('Chờ đại diện xác nhận', 'Awaiting representative'),
+    expired: copy('Liên kết đã hết hạn', 'Link expired'),
+    revoked: copy('Liên kết đã thu hồi', 'Link revoked'),
+    not_sent: copy('Chưa gửi xác minh', 'Verification not sent'),
+    not_required: copy('Cơ sở có trước luồng xác nhận', 'Campus predates verification'),
+  }[String(row.deployment_verification_status)];
+  return <>
+    <ItemCard title={copy('Triển khai cơ sở', 'Campus deployment')} detail={[
+      status, primary, row.manager_email, row.proposed_plan_name,
+    ].filter(Boolean).join('\n')} />
+    {superadmin && row.status !== 'deleted' ? <>
+      {show(copy('Sửa hồ sơ cơ sở', 'Edit campus'), 'edit')}
+      {(verified || !primary) && row.status !== 'archived' ? show(copy('Phân công Manager', 'Assign Manager'), 'assign') : null}
+      {show(copy('Lịch sử phân công', 'Assignment history'), 'history')}
+      {primary && !verified && row.status === 'pending_setup'
+        ? action(copy('Gửi lại xác minh', 'Resend verification'), () => PlatformApi.resendVerification(id)) : null}
+      {primary && verified && openStatus ? action(copy('Gửi lại email xác nhận', 'Resend confirmation email'), () => PlatformApi.resendConfirmationEmail(id)) : null}
+      {openStatus ? show(copy('Khóa cơ sở', 'Lock campus'), 'lock') : null}
+      {row.status === 'active' ? show(copy('Đình chỉ cơ sở', 'Suspend campus'), 'suspend') : null}
+      {row.status === 'locked' ? action(copy('Mở khóa', 'Unlock'), () => PlatformApi.unlockSchool(id)) : null}
+      {row.status === 'suspended' ? action(copy('Khôi phục', 'Restore'), () => PlatformApi.restoreSchool(id)) : null}
+      {row.status !== 'archived' ? action(copy('Xóa mềm cơ sở', 'Soft delete campus'), () => PlatformApi.deleteSchool(id)) : null}
+    </> : null}
+    {canInvite ? show(copy('Gửi lời mời School Admin', 'Send School Admin invitation'), 'invite') : null}
+    {role === 'manager' && openStatus && Boolean(row.fpt_approved_at) && (!primary || verified) ? <>
+      {show(copy('Cập nhật liên hệ', 'Update contact'), 'contact')}
+      {show(copy('Đề xuất gói', 'Propose plan'), 'proposal')}
+    </> : null}
+    {row.status !== 'deleted' ? show(copy('Yêu cầu hỗ trợ', 'Support requests'), 'support') : null}
+    {panel === 'support' ? <SupportRequests campusId={id} allowReply={role === 'manager'} /> : null}
+    {panel === 'edit' ? <RecordForm prefix={prefix} title={copy('Sửa cơ sở', 'Edit campus')} close={close}
+      fields={[code, name, contactFields[0]]} initial={{ code: String(row.code ?? ''), name: String(row.name ?? ''), address: String(row.address ?? '') }}
+      save={v => PlatformApi.updateCampus(id, { code: text(v, 'code'), name: text(v, 'name'), address: text(v, 'address') })} /> : null}
+    {panel === 'contact' ? <RecordForm prefix={prefix} title={copy('Cập nhật liên hệ', 'Update contact')} close={close}
+      fields={contactFields} initial={{ address: String(row.address ?? ''), contactEmail: String(row.contact_email ?? ''), contactPhone: String(row.contact_phone ?? '') }}
+      save={v => PlatformApi.updateCampusContact(id, { address: text(v, 'address'), contactEmail: text(v, 'contactEmail'), contactPhone: text(v, 'contactPhone') })} /> : null}
+    {panel === 'invite' && primary ? action(copy('Gửi lời mời tới ', 'Invite ') + primary, () => PlatformApi.inviteSchoolAdmin(id, primary)) : null}
+    {panel === 'invite' && !primary ? <RecordForm prefix={prefix} title={copy('Gửi lời mời', 'Send invitation')} close={close}
+      fields={[email]} initial={{ email: String(row.onboarding_admin_email ?? '') }} save={v => PlatformApi.inviteSchoolAdmin(id, text(v, 'email'))} /> : null}
+    {panel === 'assign' ? <>
+      <MutationError error={managers.error} />
+      {managers.isPending ? <ItemCard title={copy('Đang tải Manager', 'Loading Managers')} /> : null}
+      {managers.isSuccess ? <ItemList records={listRows(managers.data).filter(item => item.is_active === true)}
+        render={item => <ItemCard key={String(item.user_id ?? item.id)} title={String(item.full_name ?? item.email)}>
+          {action(row.fpt_approved_at ? copy('Phân công', 'Assign') : copy('Xác nhận đủ điều kiện FPT và phân công', 'Approve FPT campus and assign'),
+            () => PlatformApi.assignCampusManager(id, String(item.user_id ?? item.id), !row.fpt_approved_at))}
+        </ItemCard>} /> : null}
+    </> : null}
+    {panel === 'history' ? <>
+      <MutationError error={history.error} />
+      {history.isPending ? <ItemCard title={copy('Đang tải lịch sử', 'Loading history')} /> : null}
+      {history.isSuccess ? <ItemList records={listRows(history.data)} render={item => <ItemCard key={String(item.id)}
+        title={String(item.email ?? '')} detail={String(item.assigned_at ?? '') + ' · ' + (item.ended_at || copy('Đang phụ trách', 'Current'))} />} /> : null}
+    </> : null}
+    {panel === 'proposal' ? <>
+      <MutationError error={plans.error} />
+      {plans.isPending ? <ItemCard title={copy('Đang tải gói', 'Loading plans')} /> : null}
+      {plans.isSuccess ? <ItemList records={listRows(plans.data)}
+        render={item => <ItemCard key={String(item.id)} title={String(item.name)}>
+          {action(copy('Đề xuất gói này', 'Propose this plan'), () => PlatformApi.proposePlan(id, String(item.id)))}
+        </ItemCard>} /> : null}
+    </> : null}
+    {panel === 'lock' || panel === 'suspend' ? <RecordForm key={panel} prefix={prefix} close={close}
+      title={panel === 'lock' ? copy('Khóa cơ sở', 'Lock campus') : copy('Đình chỉ cơ sở', 'Suspend campus')} fields={[reason]}
+      submit={copy('Xác nhận', 'Confirm')} save={v => panel === 'lock' ? PlatformApi.lockSchool(id, text(v, 'reason')) : PlatformApi.suspendSchool(id, text(v, 'reason'))} /> : null}
+    <Feedback operation={operation} copy={copy} />
+  </>;
+}
+
+function PlanTerms({ id, prefix }: { id: string; prefix: readonly unknown[] }) {
+  const copy = useCopy();
+  const query = useQuery({ queryKey: [...prefix, 'plan-terms', id], queryFn: () => PlatformApi.getPlanTerms(id) });
+  return <ItemCard title={copy('Điều khoản dịch vụ', 'Service terms')}>
+    <MutationError error={query.error} />
+    {query.isPending ? <ItemCard title={copy('Đang tải điều khoản', 'Loading terms')} /> : null}
+    {query.isSuccess ? <ItemList records={listRows(query.data)} render={row => <ItemCard key={String(row.id)}
+      title={copy('Phiên bản ', 'Version ') + row.version} detail={String(row.content)} />} /> : null}
+    <RecordForm prefix={prefix} title={copy('Công bố điều khoản mới', 'Publish new terms')}
+      fields={[{ ...field('content', 'Nội dung', 'Content', true), multiline: true }]} submit={copy('Công bố', 'Publish')}
+      save={v => PlatformApi.publishPlanTerms(id, text(v, 'content'))} />
+  </ItemCard>;
+}
+
+export function SupportRequests({ campusId, allowReply = false }: { campusId?: string; allowReply?: boolean }) {
+  const copy = useCopy();
+  const schoolId = useSchoolStore(s => s.currentTenant?.schoolId);
+  const prefix = ['campus-support', campusId ?? schoolId];
+  const query = useQuery({ queryKey: prefix, queryFn: () => campusId ? PlatformApi.getSupport(campusId) : SchoolContextService.getSupport() });
+  const [category, setCategory] = useState<'support' | 'plan_upgrade'>('support');
+  return <ItemCard title={copy('Hỗ trợ cơ sở', 'Campus support')}>
+    <MutationError error={query.error} />
+    {query.isPending ? <ItemCard title={copy('Đang tải yêu cầu', 'Loading requests')} /> : null}
+    {query.isSuccess ? <ItemList records={listRows(query.data)} render={item => <ItemCard key={String(item.id)}
+      title={String(item.subject)} detail={[item.status, item.message, item.resolution].filter(Boolean).join('\n')}>
+      {allowReply && campusId && item.status !== 'resolved' ? <RecordForm prefix={prefix} title={copy('Phản hồi yêu cầu', 'Reply to request')}
+        initial={{ status: 'in_progress' }} fields={[
+          { ...field('status', 'Trạng thái', 'Status', true), choices: [
+            { key: 'in_progress', label: copy('Đang xử lý', 'In progress') }, { key: 'resolved', label: copy('Đã xử lý', 'Resolved') },
+          ] },
+          { ...field('resolution', 'Phản hồi', 'Reply', true), multiline: true },
+        ]} save={v => PlatformApi.answerSupport(campusId, String(item.id), {
+          status: v.status === 'resolved' ? 'resolved' : 'in_progress', resolution: text(v, 'resolution'),
+        })} /> : null}
+    </ItemCard>} /> : null}
+    {!campusId ? <>
+      <ChipBar items={[{ key: 'support', label: copy('Hỗ trợ', 'Support') }, { key: 'plan_upgrade', label: copy('Nâng cấp gói', 'Plan upgrade') }]}
+        selectedKey={category} onSelect={value => setCategory(value === 'plan_upgrade' ? value : 'support')} />
+      <RecordForm key={category} prefix={prefix} title={copy('Gửi yêu cầu mới', 'Send a request')}
+        fields={[...(category === 'support' ? [field('subject', 'Tiêu đề', 'Subject', true)] : []),
+          { ...field('message', 'Nội dung', 'Message', true), multiline: true }]}
+        save={v => SchoolContextService.requestSupport({ category, subject: text(v, 'subject') || undefined, message: text(v, 'message') })} />
+    </> : null}
+  </ItemCard>;
+}
+
+function ManagerBroadcast({ prefix }: { prefix: readonly unknown[] }) {
+  const copy = useCopy();
+  const schools = useQuery({ queryKey: [...prefix, 'notification-campuses'], queryFn: () => PlatformApi.getSchools({ limit: 100 }) });
+  return <>
+    <MutationError error={schools.error} />
+    {schools.isPending ? <ItemCard title={copy('Đang tải các cơ sở', 'Loading campuses')} /> : null}
+    {schools.isSuccess ? <RecordForm prefix={prefix} title={copy('Thông báo cho School Admin', 'Notify School Admins')}
+      fields={[
+        { ...field('schoolId', 'Cơ sở được phân công', 'Assigned campus', true), choices: listRows(schools.data).map(row => ({ key: String(row.id), label: String(row.name) })) },
+        field('title', 'Tiêu đề', 'Title', true), { ...field('message', 'Nội dung', 'Message', true), multiline: true },
+      ]} save={v => PlatformApi.broadcastNotification({ target: 'school_admin', schoolId: text(v, 'schoolId'), title: text(v, 'title'), message: text(v, 'message') })} /> : null}
   </>;
 }
 
@@ -218,7 +398,7 @@ function PlanForm({ prefix, close, row }: { prefix: readonly unknown[]; close: (
     }} />;
 }
 
-function ClassForm({ prefix, close }: { prefix: readonly unknown[]; close: () => void }) {
+function ClassForm({ prefix, close, row }: { prefix: readonly unknown[]; close: () => void; row?: Row }) {
   const copy = useCopy();
   const catalogs = useQuery({
     queryKey: [...prefix, 'class-catalogs'],
@@ -231,15 +411,19 @@ function ClassForm({ prefix, close }: { prefix: readonly unknown[]; close: () =>
     key: String(row.id ?? row.user_id), label: String(row.code ?? row.name ?? row.full_name ?? row.email),
   }));
   if (catalogs.error) return <MutationError error={catalogs.error} />;
-  if (!catalogs.data) return null;
+  if (!catalogs.data) return <ItemCard title={copy('Đang tải danh mục lớp', 'Loading class catalogs')} />;
   const { semesters, subjects, lecturers } = catalogs.data;
-  return <RecordForm prefix={prefix} title={copy('Tạo lớp học', 'Create class')} close={close} fields={[
+  return <RecordForm prefix={prefix} title={row ? copy('Chỉnh sửa lớp', 'Edit class') : copy('Tạo lớp học', 'Create class')}
+    close={close} initial={row ? Object.fromEntries(['class_code', 'semester_id', 'subject_id', 'lecturer_id', 'schedule_text'].map(key => [key, String(row[key] ?? '')])) : undefined} fields={[
     field('class_code', 'Mã lớp', 'Class code', true),
     { ...field('semester_id', 'Học kỳ', 'Semester', true), choices: choices(semesters) },
     { ...field('subject_id', 'Môn học', 'Subject', true), choices: choices(subjects) },
     { ...field('lecturer_id', 'Giảng viên', 'Lecturer', true), choices: choices(lecturers) },
     field('schedule_text', 'Lịch học', 'Schedule'),
-  ]} save={v => AdminApi.createClass({ ...v, class_code: text(v, 'class_code') })} />;
+  ]} save={v => {
+    const payload = { ...v, class_code: text(v, 'class_code'), schedule_text: text(v, 'schedule_text') || undefined };
+    return row ? AdminApi.updateClass(String(row.id), payload) : AdminApi.createClass(payload);
+  }} />;
 }
 
 function RowActions({ role, section, prefix, row }: {
@@ -248,11 +432,14 @@ function RowActions({ role, section, prefix, row }: {
   const copy = useCopy();
   const operation = useSave(prefix);
   const [edit, setEdit] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
+  const [showTopics, setShowTopics] = useState(false);
   const id = String(row.id ?? row.user_id ?? '');
   const close = () => setEdit(false);
   const action = (label: string, job: Job) => <Button label={label} variant="outline" disabled={operation.isPending}
     onPress={() => confirm(label, String(row.name ?? row.school_name ?? row.email ?? ''), copy, () => operation.mutate(job))} />;
   if (!id) return null;
+  if (section === 'schools') return <CampusOperations role={role} row={row} prefix={prefix} />;
   const active = row.is_active === true || (row.is_active == null && row.status === 'active');
   return <>
     {section === 'users' && ['student', 'lecturer'].includes(String(row.role)) ? <>
@@ -263,16 +450,40 @@ function RowActions({ role, section, prefix, row }: {
         initial={{ student_code: String(row.student_code ?? ''), staff_code: String(row.staff_code ?? '') }}
         save={v => AdminApi.updateUser(id, row.role === 'student' ? { student_code: text(v, 'student_code') } : { staff_code: text(v, 'staff_code') })} /> : null}
     </> : null}
-    {section === 'managers' ? action(active ? copy('Tạm khóa', 'Deactivate') : copy('Kích hoạt', 'Activate'),
-      () => PlatformApi.setManagerStatus(String(row.user_id ?? id), !active)) : null}
+    {section === 'managers' ? <>
+      {action(active ? copy('Tạm khóa', 'Deactivate') : copy('Kích hoạt', 'Activate'),
+        () => PlatformApi.setManagerStatus(String(row.user_id ?? id), !active))}
+      {edit ? <RecordForm prefix={prefix} close={close} title={copy('Chỉnh sửa Manager', 'Edit Manager')}
+        fields={[field('username', 'Tên đăng nhập', 'Username', true), fullName]}
+        initial={{ username: String(row.username ?? ''), full_name: String(row.full_name ?? '') }}
+        save={v => PlatformApi.updateManager(String(row.user_id ?? id), { username: text(v, 'username'), fullName: text(v, 'full_name') })} />
+        : <Button label={copy('Chỉnh sửa Manager', 'Edit Manager')} variant="secondary" onPress={() => setEdit(true)} />}
+    </> : null}
+    {section === 'departments' ? <>
+      {active ? action(copy('Ngừng hoạt động khoa', 'Deactivate department'), () => AdminApi.deleteDepartment(id))
+        : action(copy('Kích hoạt khoa', 'Activate department'), () => AdminApi.updateDepartment(id, { is_active: true }))}
+      {edit ? <RecordForm prefix={prefix} close={close} title={copy('Chỉnh sửa khoa', 'Edit department')} fields={[code, name]}
+        initial={{ code: String(row.code ?? ''), name: String(row.name ?? '') }}
+        save={v => AdminApi.updateDepartment(id, { code: text(v, 'code'), name: text(v, 'name') })} />
+        : <Button label={copy('Chỉnh sửa khoa', 'Edit department')} variant="secondary" onPress={() => setEdit(true)} />}
+    </> : null}
+    {section === 'classes' ? <>
+      {edit ? <ClassForm prefix={prefix} close={close} row={row} />
+        : <Button label={copy('Chỉnh sửa lớp', 'Edit class')} variant="secondary" onPress={() => setEdit(true)} />}
+      {action(copy('Xóa lớp học', 'Delete class'), () => AdminApi.deleteClass(id))}
+    </> : null}
     {section === 'semesters' && !row.is_locked ? <>
       {row.is_active === false ? action(copy('Mở lại học kỳ', 'Reopen semester'), () => SemesterApi.reopen(id)) :
         action(copy('Đóng học kỳ', 'Close semester'), () => SemesterApi.close(id))}
       {row.is_active && !row.is_current ? action(copy('Chọn làm kỳ hiện tại', 'Set as current semester'), () => SemesterApi.activate(id)) : null}
       {row.is_active === false ? action(copy('Khóa học kỳ', 'Lock semester'), () => SemesterApi.lock(id)) : null}
     </> : null}
-    {section === 'subjects' ? action(active ? copy('Ngừng sử dụng môn', 'Archive subject') : copy('Khôi phục môn', 'Restore subject'),
-      () => active ? SubjectApi.remove(id) : SubjectApi.restore(id)) : null}
+    {section === 'subjects' ? <>
+      {action(active ? copy('Ngừng sử dụng môn', 'Archive subject') : copy('Khôi phục môn', 'Restore subject'),
+        () => active ? SubjectApi.remove(id) : SubjectApi.restore(id))}
+      <Button label={copy('Chủ đề môn học', 'Subject topics')} variant="secondary" onPress={() => setShowTopics(!showTopics)} />
+      {showTopics ? <TopicPanel subjectId={id} /> : null}
+    </> : null}
     {section === 'subscriptions' && row.status === 'active' ? action(copy('Nhắc gia hạn', 'Send renewal reminder'),
       () => PlatformApi.remindSubscriptionRenewal(id)) : null}
     {section === 'refunds' && role === 'superadmin' && row.status === 'requested' ? <>
@@ -286,17 +497,78 @@ function RowActions({ role, section, prefix, row }: {
         fields={[field('payoutReference', 'Mã giao dịch ngân hàng', 'Bank transaction reference', true), field('notes', 'Ghi chú', 'Notes')]}
         submit={copy('Ghi nhận', 'Record payout')}
         save={v => PlatformApi.executeRefund(id, { payoutReference: text(v, 'payoutReference'), notes: text(v, 'notes') || undefined })} />) : null}
-    {section === 'schools' && row.status !== 'deleted' ? <>
-      {!edit ? <Button label={copy('Mời quản trị trường', 'Invite school admin')} variant="outline" onPress={() => setEdit(true)} /> :
-        <RecordForm prefix={prefix} close={close} title={copy('Gửi lời mời', 'Send invitation')} fields={[email]}
-          save={v => PlatformApi.inviteSchoolAdmin(id, text(v, 'email'))} />}
-      {row.status === 'locked' ? action(copy('Mở khóa trường', 'Unlock school'), () => PlatformApi.unlockSchool(id)) : null}
-      {row.status === 'suspended' ? action(copy('Khôi phục trường', 'Restore school'), () => PlatformApi.restoreSchool(id)) : null}
+    {section === 'plans' ? <>
+      {edit ? <PlanForm prefix={prefix} close={close} row={row} /> :
+        <Button label={copy('Chỉnh sửa gói', 'Edit plan')} variant="ghost" onPress={() => setEdit(true)} />}
+      {action(copy('Ngừng gói', 'Deactivate plan'), () => PlatformApi.deletePlan(id))}
+      <Button label={copy(showTerms ? 'Đóng điều khoản' : 'Điều khoản', showTerms ? 'Close terms' : 'Terms')} variant="outline" onPress={() => setShowTerms(!showTerms)} />
+      {showTerms ? <PlanTerms id={id} prefix={prefix} /> : null}
     </> : null}
-    {section === 'plans' ? (edit ? <PlanForm prefix={prefix} close={close} row={row} /> :
-      <Button label={copy('Chỉnh sửa gói', 'Edit plan')} variant="ghost" onPress={() => setEdit(true)} />) : null}
     <Feedback operation={operation} copy={copy} />
   </>;
+}
+
+export function TopicPanel({ subjectId, lecturer = false }: { subjectId: string; lecturer?: boolean }) {
+  const copy = useCopy();
+  const schoolId = useSchoolStore(state => state.currentTenant?.schoolId);
+  const [page, setPage] = useState(1);
+  const prefix = ['administration', 'topics', schoolId, subjectId];
+  const query = useQuery({
+    queryKey: [...prefix, page, lecturer],
+    queryFn: () => TopicApi.list(subjectId, lecturer ? {} : { includeAll: true, page, limit: 20 }),
+    enabled: Boolean(subjectId && schoolId),
+  });
+  const [showForm, setShowForm] = useState(false);
+  const [selected, setSelected] = useState('');
+  const operation = useSave(prefix);
+  const description = { ...field('description', 'Mô tả', 'Description'), multiline: true };
+  const topicCode = field('code', 'Mã chủ đề', 'Topic code');
+  const pages = Number(query.data?.data?.totalPages ?? 1);
+  return <ItemCard title={copy('Chủ đề môn học', 'Subject topics')}>
+    <MutationError error={query.error} />
+    {query.isPending ? <ItemCard title={copy('Đang tải chủ đề', 'Loading topics')} /> : null}
+    <Button variant="secondary" label={lecturer ? copy('Đề xuất chủ đề', 'Propose topic') : copy('Tạo chủ đề', 'Create topic')}
+      onPress={() => setShowForm(!showForm)} />
+    {showForm ? <RecordForm prefix={prefix} close={() => setShowForm(false)}
+      title={lecturer ? copy('Đề xuất chủ đề', 'Propose topic') : copy('Tạo chủ đề', 'Create topic')}
+      fields={lecturer ? [name, description, field('reason', 'Lý do đề xuất', 'Reason')] : [name, topicCode, description]}
+      save={values => {
+        const payload = { subjectId, name: text(values, 'name'), description: text(values, 'description') };
+        return lecturer ? TopicApi.createProposal({ ...payload, reason: text(values, 'reason') })
+          : TopicApi.create({ ...payload, code: text(values, 'code') || undefined });
+      }} /> : null}
+    {query.isSuccess ? <ItemList records={listRows(query.data)} render={row => {
+      const id = String(row.id);
+      const pending = row.status === 'pending_approval';
+      const legacy = row.review_required === true && row.status === 'approved';
+      const toggle = !row.is_active;
+      const formTitle = pending ? copy('Duyệt chủ đề đề xuất', 'Approve proposed topic')
+        : legacy ? copy('Xác nhận chủ đề cũ', 'Confirm legacy topic') : copy('Sửa chủ đề', 'Edit topic');
+      return <ItemCard key={id} title={String(row.name)} detail={[row.code, row.description, row.status].filter(Boolean).join(' · ')}>
+        {!lecturer ? <>
+          <Button variant="ghost" label={formTitle} onPress={() => setSelected(selected === id ? '' : id)} />
+          {selected === id ? <RecordForm prefix={prefix} title={formTitle} close={() => setSelected('')}
+            fields={[name, { ...topicCode, required: pending || legacy }, description]}
+            initial={{ name: String(row.name ?? ''), code: String(row.code ?? ''), description: String(row.description ?? '') }}
+            save={values => {
+              const payload = { name: text(values, 'name'), code: text(values, 'code') || null, description: text(values, 'description') };
+              if (pending) return TopicApi.reviewProposal(id, { ...payload, status: 'approved' });
+              if (legacy) return TopicApi.confirmLegacy(id, payload);
+              return TopicApi.update(id, payload);
+            }} /> : null}
+          {pending ? <Button variant="ghost" label={copy('Từ chối đề xuất', 'Reject proposal')} disabled={operation.isPending}
+            onPress={() => confirm(copy('Từ chối đề xuất?', 'Reject proposal?'), String(row.name), copy,
+              () => operation.mutate(() => TopicApi.reviewProposal(id, { status: 'rejected' })))} /> : null}
+          {row.status === 'approved' ? <Button variant="ghost" label={toggle ? copy('Kích hoạt', 'Activate') : copy('Ngừng dùng', 'Deactivate')}
+            disabled={operation.isPending} onPress={() => confirm(copy('Đổi trạng thái chủ đề?', 'Change topic status?'), String(row.name), copy,
+              () => operation.mutate(() => TopicApi.toggleStatus(id, toggle)))} /> : null}
+        </> : null}
+      </ItemCard>;
+    }} /> : null}
+    {page > 1 ? <Button label={copy('Trang trước', 'Previous page')} variant="ghost" onPress={() => setPage(page - 1)} /> : null}
+    {page < pages ? <Button label={copy('Trang sau', 'Next page')} variant="ghost" onPress={() => setPage(page + 1)} /> : null}
+    <Feedback operation={operation} copy={copy} />
+  </ItemCard>;
 }
 
 export function ClassRoster({ row, close }: { row: Row; close: () => void }) {

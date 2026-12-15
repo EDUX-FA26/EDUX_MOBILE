@@ -7,6 +7,7 @@ import { z } from 'zod';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
 import { Eye, EyeOff, GraduationCap, ShieldCheck } from 'lucide-react-native';
+import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { ScreenContainer } from '../../components/ui/ScreenContainer';
 import { AppHeader } from '../../components/ui/AppHeader';
 import { Button, Card, InputField } from '../../components/ui/Primitives';
@@ -88,15 +89,28 @@ export default function LoginScreen() {
     <ScreenContainer>
       <AppHeader title={t.common.appName} showSettingsActions />
 
-      <View style={styles.hero}>
-        <View style={[styles.logoBox, { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }]}>
-          <GraduationCap size={36} color={colors.primary} />
+      <Animated.View entering={FadeInDown.duration(400)} style={styles.hero}>
+        <View
+          style={[
+            styles.logoBox,
+            {
+              backgroundColor: colors.primarySoft,
+              borderColor: colors.primaryBorder,
+              shadowColor: colors.primary,
+              shadowOpacity: 0.22,
+              shadowRadius: 16,
+              elevation: 6,
+            },
+          ]}
+        >
+          <GraduationCap size={38} color={colors.primary} />
         </View>
         <Text style={[styles.heroTitle, { color: colors.text }]}>{t.auth.welcomeTitle}</Text>
         <Text style={[styles.heroSub, { color: colors.textMuted }]}>{t.auth.welcomeSubtitle}</Text>
-      </View>
+      </Animated.View>
 
-      <Card>
+      <Animated.View entering={FadeInUp.duration(420).delay(100)}>
+        <Card>
         {error ? (
           <View style={[styles.errBanner, { backgroundColor: colors.errorSoft, borderColor: colors.error }]}>
             <Text style={{ color: colors.error, fontSize: 13, fontWeight: '600' }}>{error}</Text>
@@ -165,6 +179,7 @@ export default function LoginScreen() {
           icon={<ShieldCheck size={18} color={colors.primary} />}
         />
       </Card>
+      </Animated.View>
 
       <Card>
         <Button

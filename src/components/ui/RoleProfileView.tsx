@@ -23,7 +23,15 @@ import { useAppTheme } from '../../theme/ThemeProvider';
 import { useLanguage } from '../../locales';
 import { SPACING } from '../../theme/tokens';
 
-export function RoleProfileView({ isSchoolScoped = true, showBack = false }: { isSchoolScoped?: boolean; showBack?: boolean }) {
+export function RoleProfileView({
+  isSchoolScoped = true,
+  showBack = false,
+  extraSection,
+}: {
+  isSchoolScoped?: boolean;
+  showBack?: boolean;
+  extraSection?: React.ReactNode;
+}) {
   const { user, logout } = useAuthStore();
   const { currentTenant, schools, getEffectiveRole } = useSchoolStore();
   const { colors, isDark, toggleTheme } = useAppTheme();
@@ -123,6 +131,8 @@ export function RoleProfileView({ isSchoolScoped = true, showBack = false }: { i
           onPress={() => router.push('/(shared)/profile-edit' as never)}
         />
       </Card>
+
+      {extraSection}
 
       <Button
         label={t.common.logout}

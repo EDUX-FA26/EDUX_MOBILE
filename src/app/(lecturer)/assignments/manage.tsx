@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { downloadAndShareFile, pickDocumentAsset } from '../../../utils/fileHelper';
 import { Alert, Switch, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +24,8 @@ export default function LecturerAssignmentManageScreen() {
   const { user } = useAuthStore();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const vi = language === 'vi';
 
   const [classInput, setClassId] = useState(initialClassId || '');
   const [titleInput, setTitle] = useState<string>();
@@ -44,6 +46,12 @@ export default function LecturerAssignmentManageScreen() {
   const detailQuery = useQuery({
     queryKey: ['assignment', 'detail', currentTenant?.schoolId, assignmentId],
     queryFn: () => AssignmentApi.getDetail(assignmentId!),
+    enabled: Boolean(assignmentId),
+  });
+
+  const materials = useQuery({
+    queryKey: ['assignment', 'materials', currentTenant?.schoolId, assignmentId],
+    queryFn: () => AssignmentApi.getAssignmentMaterials(assignmentId!),
     enabled: Boolean(assignmentId),
   });
 
@@ -78,7 +86,6 @@ export default function LecturerAssignmentManageScreen() {
         weight: Number(weight) || 0,
         ai_declaration_required: aiRequired,
         allow_late_submission: allowLate,
-        ...(publishStatus ? { publish_status: publishStatus } : {}),
       };
       if (assignmentId) {
         await AssignmentApi.update(assignmentId, payload);
@@ -86,7 +93,7 @@ export default function LecturerAssignmentManageScreen() {
           await AssignmentApi.updatePublishStatus(assignmentId, publishStatus);
         }
       } else {
-        await AssignmentApi.create(payload);
+        await AssignmentApi.create({ ...payload, ...(publishStatus ? { publish_status: publishStatus } : {}) });
       }
       await queryClient.invalidateQueries({ queryKey: ['lecturer'] });
       await queryClient.invalidateQueries({ queryKey: ['assignments'] });
@@ -99,6 +106,21 @@ export default function LecturerAssignmentManageScreen() {
       setSaving(false);
     }
   };
+
+  const runAssignmentAction = async (action: () => Promise<void>) => {
+    setSaving(true);
+    try {
+      await action();
+    } catch (error) {
+      Alert.alert(t.common.errorGeneric, extractApiErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const confirmAction = (label: string, action: () => Promise<void>) => Alert.alert(label, title, [
+    { text: t.common.cancel, style: 'cancel' },
+    { text: t.common.confirm, style: 'destructive', onPress: () => void runAssignmentAction(action) },
+  ]);
 
   return (
     <ScreenContainer>
@@ -174,6 +196,42 @@ export default function LecturerAssignmentManageScreen() {
           />
         ) : null}
       </Card>
+      {assignmentId ? <Card>
+        <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: '700' }}>
+          {vi ? 'Tài liệu đính kèm' : 'Attachments'}
+        </Text>
+        {materials.isPending ? <LoadingView /> : materials.isError
+          ? <ErrorView message={extractApiErrorMessage(materials.error)} onRetry={() => materials.refetch()} />
+          : (materials.data?.data ?? []).map(item => <Card key={item.id}>
+            <Text style={{ color: colors.text }}>{item.file_name}</Text>
+            <Button label={vi ? 'Tải tệp' : 'Download'} variant="secondary" disabled={saving}
+              onPress={() => void runAssignmentAction(async () => {
+                const response = await AssignmentApi.getMaterialDownloadUrl(assignmentId, item.id);
+                const url = response?.data?.url;
+                if (!url) throw new Error(vi ? 'Không tìm thấy liên kết tải' : 'Download link unavailable');
+                await downloadAndShareFile({ fileName: item.file_name, url });
+              })} />
+            <Button label={vi ? 'Xóa tài liệu' : 'Delete attachment'} variant="ghost" disabled={saving}
+              onPress={() => confirmAction(vi ? 'Xóa tài liệu?' : 'Delete attachment?', async () => {
+                await AssignmentApi.deleteAssignmentMaterial(assignmentId, item.id);
+                await Promise.all([materials.refetch(), detailQuery.refetch()]);
+              })} />
+          </Card>)}
+        <Button label={vi ? 'Tải tài liệu lên' : 'Upload attachment'} variant="secondary" disabled={saving}
+          onPress={() => void runAssignmentAction(async () => {
+            const file = await pickDocumentAsset();
+            if (!file) return;
+            await AssignmentApi.uploadAssignmentMaterial(assignmentId, file);
+            await Promise.all([materials.refetch(), detailQuery.refetch()]);
+          })} />
+        <Button label={vi ? 'Xóa bài tập' : 'Delete assignment'} variant="ghost" disabled={saving}
+          onPress={() => confirmAction(vi ? 'Xóa bài tập?' : 'Delete assignment?', async () => {
+            await AssignmentApi.remove(assignmentId);
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['lecturer'] }),
+              queryClient.invalidateQueries({ queryKey: ['assignments'] })]);
+            router.back();
+          })} />
+      </Card> : null}
     </ScreenContainer>
   );
 }

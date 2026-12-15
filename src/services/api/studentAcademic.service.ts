@@ -1,4 +1,5 @@
 import api, { AI_TIMEOUT_MS } from '../../config/api';
+import type { ApiPage } from './contracts';
 
 export interface MobileFileAsset {
   uri: string;
@@ -19,7 +20,21 @@ export function appendMobileFile(formData: FormData, fieldName: string, file: Mo
   } as unknown as Blob);
 }
 
+export interface AcademicClassSummary extends Record<string, unknown> {
+  id: string;
+  class_code: string;
+  subject_name: string | null;
+  semester_name: string | null;
+  lecturer_name: string | null;
+  schedule_text?: string | null;
+}
+
 export const ClassApi = {
+  async list(params: { page: number; limit: number; search?: string }) {
+    const { data } = await api.get<ApiPage<AcademicClassSummary>>('/classes', { params, schoolScoped: true });
+    return data;
+  },
+
   async getMyClasses(params: Record<string, unknown> = {}) {
     const { data } = await api.get('/classes', {
       params: { limit: 100, ...params },
@@ -70,9 +85,17 @@ export const ClassApi = {
   },
 };
 
+export interface ClassMaterial {
+  id: string;
+  title: string;
+  file_name: string;
+  description?: string | null;
+  created_at?: string | null;
+}
+
 export const MaterialApi = {
-  async getClassMaterials(classId: string, params: Record<string, unknown> = {}) {
-    const { data } = await api.get(`/classes/${classId}/materials`, { params, schoolScoped: true });
+  async getClassMaterials(classId: string, params: { page?: number; limit?: number } = {}) {
+    const { data } = await api.get<ApiPage<ClassMaterial>>(`/classes/${classId}/materials`, { params, schoolScoped: true });
     return data;
   },
 
@@ -82,7 +105,7 @@ export const MaterialApi = {
   ) {
     const formData = new FormData();
     appendMobileFile(formData, 'file', params.file);
-    if (params.title) formData.append('title', params.title);
+    formData.append('title', (params.title?.trim() || params.file.name.trim() || 'EDUX').slice(0, 255));
     if (params.description) formData.append('description', params.description);
     const { data } = await api.post(`/classes/${classId}/materials`, formData, { schoolScoped: true });
     return data;
@@ -100,7 +123,7 @@ export const MaterialApi = {
 
   async getSlotMaterials(slotId: string, classId?: string) {
     const url = classId ? `/classes/${classId}/slots/${slotId}/materials` : `/slots/${slotId}/materials`;
-    const { data } = await api.get(url, { schoolScoped: true });
+    const { data } = await api.get<{ success: boolean; data: ClassMaterial[] }>(url, { schoolScoped: true });
     return data;
   },
 
@@ -151,6 +174,24 @@ export const AssignmentApi = {
     return data;
   },
 
+  async getAssignmentMaterials(assignmentId: string) {
+    const { data } = await api.get<{ data: { id: string; file_name: string }[] }>(
+      `/assignments/${assignmentId}/materials`, { schoolScoped: true, params: { limit: 100 } },
+    );
+    return data;
+  },
+  async uploadAssignmentMaterial(assignmentId: string, file: MobileFileAsset) {
+    const form = new FormData();
+    appendMobileFile(form, 'file', file);
+    form.append('description', '');
+    const { data } = await api.post(`/assignments/${assignmentId}/materials`, form, { schoolScoped: true });
+    return data;
+  },
+  async deleteAssignmentMaterial(assignmentId: string, materialId: string) {
+    const { data } = await api.delete(`/assignments/${assignmentId}/materials/${materialId}`, { schoolScoped: true });
+    return data;
+  },
+
   async getMaterialDownloadUrl(assignmentId: string, materialId: string) {
     const { data } = await api.get(`/assignments/${assignmentId}/materials/${materialId}/download`, {
       schoolScoped: true,
@@ -159,9 +200,21 @@ export const AssignmentApi = {
   },
 };
 
+export interface StudentSubmissionSummary {
+  id: string;
+  assignment_id: string;
+  assignment_title: string | null;
+  status: string;
+  updated_at: string | null;
+}
+
 export const SubmissionApi = {
   async getMySubmissions(query: Record<string, unknown> = {}) {
-    const { data } = await api.get('/submissions/my-submissions', { params: query, schoolScoped: true });
+    const { data } = await api.get<{
+      success: boolean;
+      data: StudentSubmissionSummary[];
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+    }>('/submissions/my-submissions', { params: query, schoolScoped: true });
     return data;
   },
 

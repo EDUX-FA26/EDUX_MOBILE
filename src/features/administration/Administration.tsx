@@ -13,7 +13,7 @@ import { PlatformApi } from '../../services/api/platform.service';
 import { useAuthStore } from '../../store/authStore';
 import { useSchoolStore } from '../../store/schoolStore';
 import { useAppTheme } from '../../theme/ThemeProvider';
-import { AdminActions, ClassRoster } from './AdminActions';
+import { AdminActions, ClassRoster, SupportRequests } from './AdminActions';
 import { SchoolBilling } from './SchoolBilling';
 import { shareCsvReport } from '../../utils/fileHelper';
 import { NotificationsScreen } from '../shared/SharedScreens';
@@ -31,6 +31,7 @@ const labels = {
   reports: ['Báo cáo', 'Reports'],
   settings: ['Hồ sơ trường', 'School settings'],
   billing: ['Gói dịch vụ', 'Subscription plans'],
+  support: ['Hỗ trợ cơ sở', 'Campus support'],
   schools: ['Trường học', 'Schools'],
   subscriptions: ['Hợp đồng', 'Subscriptions'],
   transactions: ['Giao dịch', 'Transactions'],
@@ -45,7 +46,7 @@ const labels = {
 export type Section = keyof typeof labels;
 
 const menus: Record<PortalRole, Section[]> = {
-  school_admin: ['users', 'classes', 'departments', 'semesters', 'subjects', 'reports', 'settings', 'billing', 'inbox', 'broadcast', 'profile'],
+  school_admin: ['users', 'classes', 'departments', 'semesters', 'subjects', 'reports', 'settings', 'billing', 'support', 'inbox', 'broadcast', 'profile'],
   manager: ['schools', 'subscriptions', 'transactions', 'refunds', 'inbox', 'broadcast', 'profile'],
   superadmin: ['schools', 'managers', 'plans', 'subscriptions', 'transactions', 'refunds', 'broadcast', 'audit', 'inbox', 'profile'],
 };
@@ -188,6 +189,7 @@ export function AdministrationSection({ role, section }: { role: PortalRole; sec
   if (active === 'profile') return <RoleProfileView showBack isSchoolScoped={role === 'school_admin'} />;
   if (active === 'billing') return <SchoolBilling />;
   if (active === 'inbox') return <NotificationsScreen />;
+  if (active === 'support') return <WorkspaceScreen title={copy(...labels.support)}><SupportRequests /></WorkspaceScreen>;
   return <SectionContent key={active + ':' + keyword} role={role} section={active} initialSearch={keyword} />;
 }
 

@@ -13,6 +13,15 @@ export interface GradeSubmitPayload {
   reviewTopics?: unknown[];
 }
 
+export interface GradebookStudent {
+  studentId: string;
+  studentCode: string | null;
+  studentName: string;
+  email: string;
+  averageScore: number | null;
+  assignments: { assignmentId: string; assignmentTitle: string; score: number | null; maxScore: number }[];
+}
+
 export const GradingApi = {
   async runAiRubricAudit(submissionId: string, payload: Record<string, unknown> = {}) {
     const { data } = await api.post(`/submissions/${submissionId}/ai-rubric`, payload, {
@@ -61,8 +70,15 @@ export const GradingApi = {
   },
 
   async getGradebook(classId: string) {
-    const { data } = await api.get(`/gradebooks/${classId}`, { schoolScoped: true });
+    const { data } = await api.get<{ success: boolean; data: { classId: string; classCode: string; students: GradebookStudent[] } }>(`/gradebooks/${classId}`, { schoolScoped: true });
     return data;
+  },
+
+  async exportGradebook(classId: string) {
+    const { data } = await api.get<ArrayBuffer>(`/gradebooks/${classId}/export`, {
+      schoolScoped: true, responseType: 'arraybuffer', params: { format: 'xlsx' },
+    });
+    return new Uint8Array(data);
   },
 
   async getSubmissionReviewTopics(submissionId: string) {

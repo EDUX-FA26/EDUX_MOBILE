@@ -19,3 +19,15 @@ Thư mục route của Expo Router là `src/app`. Các route trong nhóm ngoặc
 | Thành viên trường | `/search`, `/forum`, `/forum/[postId]`, `/projects`, `/projects/[projectId]`, `/materials/[classId]` | Tìm kiếm, thảo luận, dự án và tài liệu |
 
 Xem [Development Checklist](DEVELOPMENT_CHECKLIST.md) để kiểm tra thao tác còn thiếu và phần cần thử trên thiết bị.
+
+## Các màn được bổ sung hoặc mở rộng
+
+| Màn | Đường dẫn Mobile | Điểm vào |
+| --- | --- | --- |
+| Xác minh cơ sở | `/verify-campus` | Đăng nhập → hướng dẫn cơ sở → xác minh; dán link hoặc token. |
+| Tiếp nhận quyền | `/onboarding` | Hướng dẫn cơ sở → lời mời; dùng đúng địa chỉ được mời. |
+| Bài nộp của tôi | `/(student)/submissions` | Tổng quan Student → Bài nộp của tôi. |
+| Bảng điểm / tệp Excel | `/(lecturer)/classes/[classId]` | Lớp học → Bảng điểm. |
+| Thiết lập, dịch vụ và hỗ trợ School Admin | `/school-admin/settings`, `/school-admin/billing`, `/school-admin/support` | Role guard chuyển cơ sở mới đến thiết lập; hỗ trợ có trong menu. |
+| Cơ sở (quyền theo vai trò) | `/superadmin/schools`, `/manager/schools` | Chọn cơ sở để phân công hoặc xử lý vận hành theo quyền. |
+| Điều khoản gói | `/superadmin/plans` | Chọn gói → Điều khoản. |

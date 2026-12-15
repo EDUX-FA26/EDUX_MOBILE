@@ -1,4 +1,5 @@
 import api from '../../config/api';
+import type { ApiPage, Notice } from './contracts';
 
 export const PlatformApi = {
   async verifyMe() {
@@ -81,6 +82,50 @@ export const PlatformApi = {
     return data;
   },
 
+  async updateCampus(schoolId: string, payload: { code: string; name: string; address: string }) {
+    const { data } = await api.patch(`/platform/schools/${schoolId}`, payload);
+    return data;
+  },
+  async assignCampusManager(schoolId: string, managerId: string, approveExisting = false) {
+    const { data } = await api.put(`/platform/schools/${schoolId}/manager`, { managerId, approveExisting });
+    return data;
+  },
+  async getAssignments(schoolId: string) {
+    const { data } = await api.get(`/platform/schools/${schoolId}/assignments`);
+    return data;
+  },
+  async resendVerification(schoolId: string) {
+    const { data } = await api.post(`/platform/schools/${schoolId}/deployment-verification`);
+    return data;
+  },
+  async resendConfirmationEmail(schoolId: string) {
+    const { data } = await api.post(`/platform/schools/${schoolId}/deployment-verification/confirmation-email`);
+    return data;
+  },
+  async updateCampusContact(schoolId: string, payload: { address: string; contactEmail: string; contactPhone?: string }) {
+    const { data } = await api.patch(`/platform/schools/${schoolId}/contact`, payload);
+    return data;
+  },
+  async proposePlan(schoolId: string, planId: string) {
+    const { data } = await api.patch(`/platform/schools/${schoolId}/proposal`, { planId });
+    return data;
+  },
+  async getSupport(schoolId: string) {
+    const { data } = await api.get(`/platform/schools/${schoolId}/support`);
+    return data;
+  },
+  async answerSupport(schoolId: string, requestId: string, payload: { status: 'in_progress' | 'resolved'; resolution: string }) {
+    const { data } = await api.patch(`/platform/schools/${schoolId}/support/${requestId}`, payload);
+    return data;
+  },
+  async getPlanTerms(planId: string) {
+    const { data } = await api.get(`/platform/plans/${encodeURIComponent(planId)}/terms`);
+    return data;
+  },
+  async publishPlanTerms(planId: string, content: string) {
+    const { data } = await api.post(`/platform/plans/${encodeURIComponent(planId)}/terms`, { content });
+    return data;
+  },
   async inviteSchoolAdmin(schoolId: string, email: string) {
     const { data } = await api.post(`/platform/schools/${schoolId}/invitations`, { email });
     return data;
@@ -142,7 +187,7 @@ export const PlatformApi = {
   },
 
   async getNotifications(params: Record<string, unknown> = {}) {
-    const { data } = await api.get('/platform/notifications', { params });
+    const { data } = await api.get<ApiPage<Notice> & { unread_count: number }>('/platform/notifications', { params });
     return data;
   },
 
@@ -160,13 +205,37 @@ export const PlatformApi = {
     title: string;
     message: string;
     target: 'all' | 'student' | 'lecturer' | 'school_admin' | 'manager';
+    schoolId?: string;
   }) {
     const { data } = await api.post('/platform/notifications/broadcast', payload);
     return data;
   },
 };
 
+export type CampusVerification = {
+  status: 'pending' | 'confirmed';
+  campus: { name: string; code: string; address: string | null; representativeEmail: string; projectedStudentCount: number | null };
+  agreement: { version: string; vi: string[]; en: string[] };
+  confirmedAt: string | null;
+  expiresAt: string;
+};
 export const PublicRegistrationApi = {
+  async previewCampusVerification(token: string): Promise<{ data: CampusVerification }> {
+    const { data } = await api.post('/public/campus-verification/preview', { token });
+    return data;
+  },
+  async confirmCampusVerification(token: string, agreementVersion: string): Promise<{ data: CampusVerification }> {
+    const { data } = await api.post('/public/campus-verification/confirm', { token, agreementVersion, detailsConfirmed: true, deploymentAccepted: true });
+    return data;
+  },
+  async getCampusInvitation(token: string): Promise<{ data: { schoolName: string; schoolCode: string; accountExists: boolean } }> {
+    const { data } = await api.get('/public/campus-invitations', { params: { token } });
+    return data;
+  },
+  async acceptNewCampusInvitation(token: string, fullName: string, password: string) {
+    const { data } = await api.post('/public/campus-invitations', { token, fullName, password });
+    return data;
+  },
   async getPublicPlans() {
     const { data } = await api.get('/public/plans');
     return data;

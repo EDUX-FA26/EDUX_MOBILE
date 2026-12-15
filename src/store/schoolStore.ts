@@ -6,7 +6,7 @@ import {
 } from '../services/api/auth.service';
 import { PlatformApi } from '../services/api/platform.service';
 import { prefsStorage } from '../services/storage/prefsStorage';
-import { clearActiveSchoolId, setActiveSchoolId } from './tenantSession';
+import { clearActiveSchoolId, getSessionRevision, setActiveSchoolId } from './tenantSession';
 import { clearAllTenantQueries } from '../config/queryClient';
 import { disconnectSocket } from '../config/socket';
 import { extractApiErrorMessage } from '../config/api';
@@ -28,6 +28,8 @@ export type EffectiveAppRole =
   | 'manager'
   | 'superadmin';
 
+let workspaceRequest = 0;
+
 interface SchoolStoreState {
   status: SchoolResolutionStatus;
   schools: SchoolMembershipItem[];
@@ -40,6 +42,7 @@ interface SchoolStoreState {
     isAuthenticated: boolean;
   }) => Promise<void>;
   selectSchool: (schoolId: string, userId: string) => Promise<boolean>;
+  refreshTenant: () => Promise<TenantContext | null>;
   clearSchool: (userId?: string) => Promise<void>;
   getEffectiveRole: () => EffectiveAppRole | null;
 }
@@ -52,6 +55,9 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
   error: null,
 
   async resolveWorkspace({ userId, globalRole, isAuthenticated }) {
+    const version = ++workspaceRequest;
+    const session = getSessionRevision();
+    const current = () => version === workspaceRequest && session === getSessionRevision();
     clearActiveSchoolId();
     set({
       status: 'loading',
@@ -72,9 +78,10 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
         try {
           const meRes = await PlatformApi.verifyMe();
           const verifiedRole = String(
-            meRes?.data?.role || meRes?.role || normalizedGlobal
+            meRes?.data?.role || ''
           ).toLowerCase();
-          if (verifiedRole === 'superadmin' || verifiedRole === 'manager') {
+          if (!current()) return;
+          if (meRes?.data?.userId === userId && (verifiedRole === 'superadmin' || verifiedRole === 'manager')) {
             set({
               platformRole: verifiedRole,
               status: 'platform_only',
@@ -88,6 +95,7 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
       }
 
       const result = await SchoolContextService.getMySchools();
+      if (!current()) return;
       const list = Array.isArray(result?.schools) ? result.schools : [];
       set({ schools: list });
 
@@ -95,8 +103,9 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
         // Double-check platform admin role in case user.role wasn't populated
         try {
           const meRes = await PlatformApi.verifyMe();
-          const verifiedRole = String(meRes?.data?.role || meRes?.role || '').toLowerCase();
-          if (verifiedRole === 'superadmin' || verifiedRole === 'manager') {
+          const verifiedRole = String(meRes?.data?.role || '').toLowerCase();
+          if (!current()) return;
+          if (meRes?.data?.userId === userId && (verifiedRole === 'superadmin' || verifiedRole === 'manager')) {
             set({
               platformRole: verifiedRole,
               status: 'platform_only',
@@ -106,11 +115,13 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
         } catch {
           // Not a platform admin
         }
+        if (!current()) return;
         set({ status: 'no_school' });
         return;
       }
 
       const savedId = await prefsStorage.getSelectedSchoolId(userId);
+      if (!current()) return;
       let chosen = list.find((s) => s.id === savedId);
       if (!chosen && list.length === 1) {
         chosen = list[0];
@@ -123,17 +134,20 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
 
       const ctxRes = await SchoolContextService.verifySchoolContext(chosen.id);
       const tenant = ctxRes?.tenant;
-      if (!tenant || tenant.schoolId !== chosen.id) {
+      if (!current()) return;
+      if (!tenant || tenant.schoolId !== chosen.id || tenant.userId !== userId) {
         throw new Error('Phản hồi xác minh ngữ cảnh trường học không hợp lệ.');
       }
 
-      setActiveSchoolId(tenant.schoolId);
       await prefsStorage.setSelectedSchoolId(userId, tenant.schoolId);
+      if (!current()) return;
+      setActiveSchoolId(tenant.schoolId);
       set({
         currentTenant: tenant,
         status: 'ready',
       });
     } catch (err) {
+      if (!current()) return;
       clearActiveSchoolId();
       set({
         currentTenant: null,
@@ -144,7 +158,11 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
   },
 
   async selectSchool(schoolId, userId) {
-    set({ status: 'loading', error: null });
+    if (!get().schools.some(school => school.id === schoolId)) return false;
+    const version = ++workspaceRequest;
+    const session = getSessionRevision();
+    const current = () => version === workspaceRequest && session === getSessionRevision();
+    set({ status: 'loading', currentTenant: null, error: null });
     disconnectSocket();
     clearActiveSchoolId();
     clearAllTenantQueries();
@@ -153,11 +171,13 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
     try {
       const ctxRes = await SchoolContextService.verifySchoolContext(schoolId);
       const tenant = ctxRes?.tenant;
-      if (!tenant || tenant.schoolId !== schoolId) {
+      if (!current()) return false;
+      if (!tenant || tenant.schoolId !== schoolId || tenant.userId !== userId) {
         throw new Error('Không thể xác minh quyền truy cập trường học.');
       }
-      setActiveSchoolId(tenant.schoolId);
       await prefsStorage.setSelectedSchoolId(userId, tenant.schoolId);
+      if (!current()) return false;
+      setActiveSchoolId(tenant.schoolId);
       set({
         currentTenant: tenant,
         status: 'ready',
@@ -165,6 +185,7 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
       });
       return true;
     } catch (err) {
+      if (!current()) return false;
       clearActiveSchoolId();
       set({
         currentTenant: null,
@@ -175,7 +196,20 @@ export const useSchoolStore = create<SchoolStoreState>((set, get) => ({
     }
   },
 
+  async refreshTenant() {
+    const before = get().currentTenant;
+    if (!before) return null;
+    const version = workspaceRequest;
+    const session = getSessionRevision();
+    const { tenant } = await SchoolContextService.verifySchoolContext(before.schoolId);
+    if (version !== workspaceRequest || session !== getSessionRevision() ||
+        tenant?.schoolId !== before.schoolId || tenant?.userId !== before.userId) return null;
+    set({ currentTenant: tenant });
+    return tenant;
+  },
+
   async clearSchool(userId) {
+    workspaceRequest += 1;
     disconnectSocket();
     clearActiveSchoolId();
     clearAllTenantQueries();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Redirect } from 'expo-router';
+import { Redirect, usePathname } from 'expo-router';
 import { useAuthStore } from '../../store/authStore';
 import { EffectiveAppRole, useSchoolStore } from '../../store/schoolStore';
 import { isRoleAllowed, resolveLandingRoute } from '../../utils/navigationGuard';
@@ -19,6 +19,7 @@ export function RoleGuard({
   const { user, accessToken, bootstrapped } = useAuthStore();
   const { status: schoolStatus, currentTenant, getEffectiveRole } = useSchoolStore();
   const effectiveRole = getEffectiveRole();
+  const pathname = usePathname();
 
   if (!bootstrapped || schoolStatus === 'loading' || (Boolean(user) && schoolStatus === 'idle')) {
     return <LoadingView />;
@@ -48,5 +49,9 @@ export function RoleGuard({
     return <Redirect href={fallback as never} />;
   }
 
+  if (effectiveRole === 'school_admin' && currentTenant?.academicAccess === false &&
+      !/^\/school-admin\/(settings|billing|support|inbox|profile)$/.test(pathname) && pathname !== '/notifications') {
+    return <Redirect href={(currentTenant.setupCompleted ? '/school-admin/billing' : '/school-admin/settings') as never} />;
+  }
   return <>{children}</>;
 }

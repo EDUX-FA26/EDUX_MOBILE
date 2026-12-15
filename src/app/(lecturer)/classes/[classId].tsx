@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { shareExcelReport } from '../../../utils/fileHelper';
+import { TopicPanel } from '../../../features/administration/AdminActions';
 import { FolderOpen, PlusCircle } from 'lucide-react-native';
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
@@ -19,8 +21,10 @@ export default function LecturerClassDetailScreen() {
   const { classId } = useLocalSearchParams<{ classId: string }>();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
-  const [tab, setTab] = useState<'assignments' | 'gradebook' | 'students'>('assignments');
+  const { language, t } = useLanguage();
+  const vi = language === 'vi';
+  const exportGrades = useMutation({ mutationFn: () => shareExcelReport(`Gradebook_${classId}.xlsx`, () => GradingApi.exportGradebook(classId)) });
+  const [tab, setTab] = useState<'assignments' | 'gradebook' | 'students' | 'topics'>('assignments');
 
   const classQuery = useQuery({
     queryKey: ['lecturer', 'class', currentTenant?.schoolId, classId],
@@ -49,19 +53,21 @@ export default function LecturerClassDetailScreen() {
   if (classQuery.isLoading) return <LoadingView />;
 
   const cls = classQuery.data?.data?.class || classQuery.data?.data || classQuery.data || {};
-  const assignments: Array<Record<string, unknown>> =
+  const subjectId = String(cls.subject_id ?? cls.subject?.id ?? '');
+  const assignments: Record<string, unknown>[] =
     assignQuery.data?.data?.assignments || assignQuery.data?.data || [];
-  const gradebookRows: Array<Record<string, unknown>> =
-    gradebookQuery.data?.data?.students || gradebookQuery.data?.data?.rows || gradebookQuery.data?.data || [];
-  const members: Array<Record<string, unknown>> =
+  const gradebookRows = gradebookQuery.data?.data?.students ?? [];
+  const members: Record<string, unknown>[] =
     membersQuery.data?.data?.members || membersQuery.data?.data || [];
 
   return (
     <ScreenContainer
-      refreshing={classQuery.isRefetching || assignQuery.isRefetching}
+      refreshing={classQuery.isRefetching || assignQuery.isRefetching || gradebookQuery.isRefetching || membersQuery.isRefetching}
       onRefresh={() => {
         classQuery.refetch();
         assignQuery.refetch();
+        if (tab === 'gradebook') gradebookQuery.refetch();
+        if (tab === 'students') membersQuery.refetch();
       }}
     >
       <AppHeader
@@ -98,7 +104,8 @@ export default function LecturerClassDetailScreen() {
         items={[
           { key: 'assignments', label: `Assignments (${assignments.length})` },
           { key: 'gradebook', label: 'Gradebook' },
-          { key: 'students', label: 'Students' },
+          { key: 'students', label: vi ? 'Sinh viên' : 'Students' },
+          ...(subjectId ? [{ key: 'topics', label: vi ? 'Chủ đề' : 'Topics' }] : []),
         ]}
       />
 
@@ -141,34 +148,46 @@ export default function LecturerClassDetailScreen() {
         )
       ) : null}
 
+      {tab === 'gradebook' && gradebookQuery.isSuccess ? <Button
+        label={vi ? 'Xuất bảng điểm Excel' : 'Export gradebook to Excel'}
+        variant="secondary" loading={exportGrades.isPending} onPress={() => exportGrades.mutate()}
+      /> : null}
+      {tab === 'gradebook' && exportGrades.isError ? <ErrorView message={extractApiErrorMessage(exportGrades.error)}
+        onRetry={() => exportGrades.mutate()} /> : null}
       {tab === 'gradebook' ? (
-        gradebookQuery.isLoading ? (
+        gradebookQuery.isError ? <ErrorView message={extractApiErrorMessage(gradebookQuery.error)} onRetry={() => gradebookQuery.refetch()} />
+        : gradebookQuery.isLoading ? (
           <LoadingView />
         ) : !Array.isArray(gradebookRows) || gradebookRows.length === 0 ? (
           <EmptyView title={t.common.empty} />
         ) : (
           <View style={{ gap: SPACING.sm }}>
-            {gradebookRows.map((row, idx) => (
-              <Card key={String(row.student_id || idx)}>
+            {gradebookRows.map(row => (
+              <Card key={row.studentId}>
                 <View style={styles.row}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
-                      {String(row.full_name || row.student_name || 'Student')}
+                      {row.studentName}
                     </Text>
                     <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                      {String(row.student_code || row.email || '')}
+                      {row.studentCode || row.email}
                     </Text>
                   </View>
                   <Badge
-                    label={row.average_score != null ? `Avg: ${String(row.average_score)}` : 'N/A'}
+                    label={row.averageScore == null ? '—' : `${vi ? 'TB' : 'Avg'} ${row.averageScore}/10`}
                     tone="primary"
                   />
                 </View>
+                {row.assignments.map(item => <Text key={item.assignmentId} style={{ color: colors.textMuted }}>
+                  {item.assignmentTitle} · {item.score == null ? '—' : `${item.score}/${item.maxScore}`}
+                </Text>)}
               </Card>
             ))}
           </View>
         )
       ) : null}
+
+      {tab === 'topics' && subjectId ? <TopicPanel subjectId={subjectId} lecturer /> : null}
 
       {tab === 'students' ? (
         membersQuery.isLoading ? (

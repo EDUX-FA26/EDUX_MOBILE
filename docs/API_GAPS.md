@@ -18,9 +18,8 @@ Các giới hạn hoặc khác biệt thực tế giữa yêu cầu lý tưởng
    - `POST /api/auth/google` yêu cầu `credential` là Google ID Token hợp lệ được verify bằng Google Auth Library trên Backend.
    - Trên Mobile sử dụng `expo-auth-session` (chỉ hoạt động khi cấu hình OAuth Client ID iOS/Android/Web hợp lệ trong `.env` và `app.json` scheme); khi chưa cấu hình Client ID tương thích sẽ hiển thị trạng thái hướng dẫn rõ ràng thay vì giả lập đăng nhập.
 
-5. **Assigned Schools & Extended Contract/Quote/Acceptance SaaS Workflows**
-   - Mặc dù DB migration có cột `assigned_manager_id`, các route public `/api/platform/*` hiện chưa có workflow đầy đủ cho hợp đồng riêng, báo giá, Service Request, phụ lục hợp đồng, nghiệm thu, hay phân công Manager theo trường.
-   - Theo Section 21 của `mobile.md`, Mobile không tự tạo tính năng giả lưu các thực thể này.
+5. **Luồng phân công Manager và triển khai cơ sở**
+   - Đã có phân công, lịch sử và yêu cầu hỗ trợ theo cơ sở. Xem phần giới hạn ở cuối tài liệu.
 
 6. **PayOS Return URL trên Mobile**
    - Checkout URL mở qua `expo-web-browser`. Backend trả về return/cancel URL của Web (`CLIENT_URL`), do đó sau khi người dùng đóng browser quay về app (hoặc AppState chuyển `active`), Mobile luôn gọi API kiểm tra trạng thái thực tế từ Backend (`GET /public/registrations/:id` hoặc `GET /schools/billing/status/:orderCode`) trước khi xác nhận thanh toán.
@@ -33,3 +32,12 @@ Các giới hạn hoặc khác biệt thực tế giữa yêu cầu lý tưởng
 
 9. **Ghi nhận hoàn tiền**
    - `POST /api/platform/refunds/:id/execute` cập nhật báo cáo và trạng thái giao dịch với mã tham chiếu thanh toán. Màn hình Superadmin dùng thao tác này để ghi nhận khoản đã chuyển.
+
+## Giới hạn đã đối chiếu ở lần tích hợp này
+
+- Đăng ký trường công khai và checkout legacy trả HTTP 410 (`PRIVATE_CAMPUS_ONLY`). Tra cứu đăng ký cũ vẫn cần mã theo dõi; xác minh cơ sở và tiếp nhận School Admin là hai luồng có token riêng.
+- Backend có phân công và lịch sử Manager theo cơ sở, đề xuất gói, sửa liên hệ và yêu cầu hỗ trợ. Một số nghiệp vụ hợp đồng nâng cao như phụ lục và nghiệm thu chưa có API tương ứng được kiểm chứng.
+- Backend có route khởi tạo vận hành cho Manager. Mobile không đặt bước này thành điều kiện bắt buộc trước khi quản trị viên cơ sở đã nhận lời mời vào thiết lập và mua gói. Xem điều kiện riêng khi xử lý cơ sở cũ.
+- Backend có thể trả danh sách gói rỗng khi cơ sở mới chưa có quy mô và chưa có gói được Manager đề xuất. Gói thiếu phiên bản điều khoản đang công bố, thiếu giá theo chu kỳ hoặc thấp hơn giới hạn bắt buộc không đủ điều kiện thanh toán.
+- Link xác minh và lời mời trong email dùng URL Backend cấu hình, có thể mở Web. Mobile hỗ trợ dán link/token trong màn tương ứng. App Links và Universal Links cho tên miền thật cần cấu hình và thử riêng.
+- Kiểm kê route hoàn tất theo cây router. Đối chiếu schema, response và kiểm thử từng endpoint trong danh sách còn ở mức ghi trong [ma trận](API_INTEGRATION_MATRIX.md).

@@ -1,4 +1,5 @@
 import api from '../../config/api';
+import type { ApiPage, Notice, SchoolSearchResult } from './contracts';
 
 export const DashboardApi = {
   async getDashboard() {
@@ -14,12 +15,12 @@ export const DashboardApi = {
 
 export const NotificationApi = {
   async list(params: Record<string, unknown> = {}) {
-    const { data } = await api.get('/notifications', { params, schoolScoped: true });
+    const { data } = await api.get<ApiPage<Notice>>('/notifications', { params, schoolScoped: true });
     return data;
   },
 
   async listUnread(params: Record<string, unknown> = {}) {
-    const { data } = await api.get('/notifications/unread', { params, schoolScoped: true });
+    const { data } = await api.get<ApiPage<Notice> & { unread_count: number }>('/notifications/unread', { params, schoolScoped: true });
     return data;
   },
 
@@ -35,8 +36,8 @@ export const NotificationApi = {
 };
 
 export const SearchApi = {
-  async search(params: Record<string, unknown>) {
-    const { data } = await api.get('/search', { params, schoolScoped: true });
+  async search(params: { q: string; page: number; limit: number; type?: SchoolSearchResult['type'] }) {
+    const { data } = await api.get<ApiPage<SchoolSearchResult>>('/search', { params, schoolScoped: true });
     return data;
   },
 };

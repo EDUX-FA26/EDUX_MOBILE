@@ -1,13 +1,11 @@
+import React from 'react';
 import { Stack } from 'expo-router';
 import { RoleGuard } from '../../components/guards/RoleGuard';
-import { PortalShell } from '../../components/ui/PortalShell';
 
-export default function Layout() {
+export default function ManagerLayout() {
   return (
     <RoleGuard allowedRoles={['manager']}>
-      <PortalShell role="manager">
-        <Stack screenOptions={{ headerShown: false }} />
-      </PortalShell>
+      <Stack screenOptions={{ headerShown: false }} />
     </RoleGuard>
   );
 }

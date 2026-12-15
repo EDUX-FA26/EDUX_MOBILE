@@ -9,7 +9,6 @@ import { Badge, Button, Card, ChipBar, InputField } from '../../../components/ui
 import { ErrorView, LoadingView } from '../../../components/ui/StateViews';
 import {
   AssignmentApi,
-  MobileFileAsset,
   SubmissionApi,
 } from '../../../services/api/studentAcademic.service';
 import {
@@ -38,7 +37,6 @@ export default function StudentAssignmentDetailScreen() {
   const { language, t } = useLanguage();
 
   const [tab, setTab] = useState<'submit' | 'ai_audit' | 'result'>('submit');
-  const [pickedFile, setPickedFile] = useState<MobileFileAsset | null>(null);
   const [noAiUsedEdit, setNoAiUsed] = useState<boolean>();
   const [noAiNoteEdit, setNoAiNote] = useState<string>();
   const [scopeEdits, setScopes] = useState<AuditScope[]>();
@@ -54,13 +52,7 @@ export default function StudentAssignmentDetailScreen() {
 
   const subQuery = useQuery({
     queryKey: ['submission', 'mine', currentTenant?.schoolId, assignmentId],
-    queryFn: async () => {
-      const listRes = await SubmissionApi.getMySubmissions({ assignment_id: assignmentId });
-      const first = listRes?.data?.[0];
-      if (!first?.id) return null;
-      const detail = await SubmissionApi.getSubmissionById(first.id, true);
-      return { ...first, ...(detail?.data || {}) };
-    },
+    queryFn: async () => (await SubmissionApi.getMySubmissionByAssignment(assignmentId)).data ?? null,
     enabled: Boolean(assignmentId),
   });
 
@@ -71,7 +63,9 @@ export default function StudentAssignmentDetailScreen() {
   const subStatus = String(submission?.status || '').toLowerCase();
   const isResubmitRequested =
     subStatus === 'resubmission_requested' || subStatus === 'resubmit_requested';
-  const isGraded = !isResubmitRequested && (submission?.score != null || subStatus === 'graded');
+  const score = submission?.score ?? submission?.final_score;
+  const isGraded = !isResubmitRequested && subStatus !== 'resubmitted' && submission?.needs_regrade !== true &&
+    (subStatus === 'graded' || subStatus === 'published' || (score != null && submission?.is_published !== false));
 
   const materials: Array<Record<string, unknown>> =
     Array.isArray(assignment.materials) && assignment.materials.length > 0
@@ -145,7 +139,6 @@ export default function StudentAssignmentDetailScreen() {
     try {
       const asset = await pickDocumentAsset();
       if (!asset) return;
-      setPickedFile(asset);
       setBusyAction('draft-file');
       await SubmissionApi.saveDraftFile(assignmentId, asset);
       await queryClient.invalidateQueries({ queryKey: ['submission', 'mine', currentTenant?.schoolId, assignmentId] });
@@ -161,7 +154,6 @@ export default function StudentAssignmentDetailScreen() {
     setBusyAction('remove-file');
     try {
       await SubmissionApi.removeDraftFile(assignmentId);
-      setPickedFile(null);
       await queryClient.invalidateQueries({ queryKey: ['submission', 'mine', currentTenant?.schoolId, assignmentId] });
     } catch (err) {
       Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
@@ -181,7 +173,7 @@ export default function StudentAssignmentDetailScreen() {
       });
       const payload = {
         scopes,
-        ai_declarations: scopes[0].declarations,
+        ai_declarations: currentScope.declarations,
         note,
         no_ai_used: noAiUsed,
         no_ai_note: noAiNote || null,
@@ -205,7 +197,7 @@ export default function StudentAssignmentDetailScreen() {
     try {
       const res = await SubmissionApi.runSanityCheck(assignmentId, {
         scopes,
-        ai_declarations: scopes[0].declarations,
+        ai_declarations: currentScope.declarations,
         no_ai_used: noAiUsed,
         no_ai_note: noAiNote || null,
       });
@@ -233,13 +225,13 @@ export default function StudentAssignmentDetailScreen() {
               isEdit: Boolean(submission),
             });
             await SubmissionApi.submitFinal(assignmentId, {
-              file: pickedFile,
               note,
               no_ai_used: noAiUsed,
               no_ai_note: noAiNote || null,
             });
             await queryClient.invalidateQueries({ queryKey: ['submission', 'mine', currentTenant?.schoolId, assignmentId] });
             await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            await queryClient.invalidateQueries({ queryKey: ['student', 'submissions', currentTenant?.schoolId] });
             Alert.alert('EDUTRACK', 'Đã nộp bài thành công!');
           } catch (err) {
             Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
@@ -268,6 +260,8 @@ export default function StudentAssignmentDetailScreen() {
       {assignQuery.isError ? (
         <ErrorView message={extractApiErrorMessage(assignQuery.error)} onRetry={() => assignQuery.refetch()} />
       ) : null}
+
+      {subQuery.isError ? <ErrorView message={extractApiErrorMessage(subQuery.error)} onRetry={() => subQuery.refetch()} /> : null}
 
       {isResubmitRequested ? (
         <Card style={{ borderColor: colors.warning, backgroundColor: colors.warningSoft }}>
@@ -342,10 +336,6 @@ export default function StudentAssignmentDetailScreen() {
                 <Trash2 size={18} color={colors.error} />
               </Pressable>
             </View>
-          ) : pickedFile ? (
-            <Text style={{ fontSize: 13, color: colors.primary, fontWeight: '600' }}>
-              Selected: {pickedFile.name}
-            </Text>
           ) : null}
 
           <Button
@@ -353,6 +343,7 @@ export default function StudentAssignmentDetailScreen() {
             variant="outline"
             icon={<FileUp size={16} color={colors.primary} />}
             loading={busyAction === 'draft-file'}
+            disabled={busyAction !== null || subQuery.isError || assignQuery.isError}
             onPress={handlePickAndUploadDraft}
           />
 
@@ -382,6 +373,7 @@ export default function StudentAssignmentDetailScreen() {
             label={t.student.submitFinal}
             icon={<ShieldCheck size={16} color="#FFFFFF" />}
             loading={busyAction === 'submit-final'}
+            disabled={busyAction !== null || subQuery.isError || assignQuery.isError}
             onPress={handleSubmitFinal}
           />
         </Card>
@@ -461,6 +453,18 @@ export default function StudentAssignmentDetailScreen() {
         </View>
       ) : null}
 
+      {tab === 'result' && Array.isArray(submission?.versions) && submission.versions.length > 0 ? <Card>
+        <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: '700' }}>
+          {language === 'vi' ? 'Lịch sử bài nộp' : 'Submission history'}
+        </Text>
+        {submission.versions.map((version: { id: string; version_no: number; submitted_at?: string; is_latest?: boolean }) =>
+          <Text key={version.id ?? version.version_no} style={{ color: colors.textMuted }}>
+            {language === 'vi' ? 'Phiên bản' : 'Version'} {version.version_no}
+            {version.submitted_at ? ' · ' + new Date(version.submitted_at).toLocaleString(language === 'vi' ? 'vi-VN' : 'en-US') : ''}
+            {version.is_latest ? (language === 'vi' ? ' · Hiện tại' : ' · Current') : ''}
+          </Text>)}
+      </Card> : null}
+
       {tab === 'result' ? (
         <Card>
           <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
@@ -469,7 +473,7 @@ export default function StudentAssignmentDetailScreen() {
           {isGraded ? (
             <>
               <Text style={{ fontSize: 28, fontWeight: '900', color: colors.primary }}>
-                {String(submission?.score ?? 0)} / {String(assignment.max_score ?? 10)}
+                {String(score ?? '—')} / {String(submission?.max_score ?? assignment.max_score ?? '—')}
               </Text>
               <Text style={{ fontSize: 14, color: colors.textSecondary }}>
                 {String(submission?.feedback || 'Đã chấm điểm.')}

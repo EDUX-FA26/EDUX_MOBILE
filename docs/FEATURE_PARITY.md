@@ -88,3 +88,14 @@ Các bảng bên dưới mô tả mục tiêu đối chiếu với Web. Đườn
 | Notification Center | `NotificationCenterPage.jsx` | `/(shared)/notifications` | `GET /api/notifications*`, `PUT .../read*` | Implementing |
 | Academic Forum Feed, Like, Comment & Create | `ForumPage.jsx`, `ForumPostPage.jsx`, `ForumCreatePage.jsx` | `/(shared)/forum/index`, `[postId]`, `create` | `/api/forum/*` | Implementing |
 | Profile & Password Settings | Profile / Account Modal | `/(shared)/profile` | `GET/PATCH /api/users/me`, `PATCH /api/users/me/password`, `PATCH /api/auth/change-password` | Implementing |
+
+## Luồng bổ sung trên Mobile
+
+| Vai trò | Luồng có màn hình hoặc hành vi mới | Phạm vi đã xác minh |
+| --- | --- | --- |
+| Student | Bài nộp cá nhân phân trang, vào chi tiết bài tập theo mã bài. | Method, quyền và response đọc từ Backend; cần test trên tài khoản Student. |
+| Lecturer | Bảng điểm theo hợp đồng camelCase và điểm từng bài; tải tệp XLSX do Backend dựng. | Unit test request/bytes; còn cần thử chia sẻ tệp trên thiết bị. |
+| School Admin | Hoàn tất hồ sơ rồi chọn gói, đọc điều khoản, thanh toán và theo dõi PayOS; tạo và xem yêu cầu hỗ trợ. | Kiểm tra hợp đồng request; chưa tạo thanh toán thật. |
+| Manager | Danh sách cơ sở theo quyền server, liên hệ, đề xuất gói, yêu cầu hỗ trợ và gửi thông báo đúng cơ sở được phân công. | Đối chiếu quyền và đường dẫn; cần test hai Manager có phân công khác nhau. |
+| Superadmin | Xác minh cơ sở, phân công và xem lịch sử, sửa hồ sơ, quản lý phiên bản điều khoản, theo dõi trạng thái. | Test request phân công ở lớp client; chưa thực hiện mutation trên Backend thật. |
+| Công khai | Xác minh cơ sở, nhận lời mời, tiếp tục đăng nhập hoặc đặt mật khẩu. | Test endpoint xem trước ở lớp client; cần thử email và token thật trong môi trường dev. |

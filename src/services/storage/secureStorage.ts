@@ -57,6 +57,13 @@ export interface StoredUser {
   [key: string]: unknown;
 }
 
+let sessionWrite = Promise.resolve();
+function writeSession(job: () => Promise<void>) {
+  const write = sessionWrite.then(job);
+  sessionWrite = write.catch(() => {});
+  return write;
+}
+
 export type RegistrationTracking = { id: string; token: string };
 
 export const secureStorage = {
@@ -79,20 +86,19 @@ export const secureStorage = {
     refreshToken?: string | null;
     user: StoredUser;
   }): Promise<void> {
-    await setItem(KEYS.ACCESS_TOKEN, params.accessToken);
-    if (params.refreshToken) {
-      await setItem(KEYS.REFRESH_TOKEN, params.refreshToken);
-    } else {
-      await deleteItem(KEYS.REFRESH_TOKEN);
-    }
-    await setItem(KEYS.USER_JSON, JSON.stringify(params.user));
+    await writeSession(async () => {
+      await setItem(KEYS.ACCESS_TOKEN, params.accessToken);
+      if (params.refreshToken) await setItem(KEYS.REFRESH_TOKEN, params.refreshToken);
+      else await deleteItem(KEYS.REFRESH_TOKEN);
+      await setItem(KEYS.USER_JSON, JSON.stringify(params.user));
+    });
   },
 
   async setTokens(accessToken: string, refreshToken?: string | null): Promise<void> {
-    await setItem(KEYS.ACCESS_TOKEN, accessToken);
-    if (refreshToken) {
-      await setItem(KEYS.REFRESH_TOKEN, refreshToken);
-    }
+    await writeSession(async () => {
+      await setItem(KEYS.ACCESS_TOKEN, accessToken);
+      if (refreshToken) await setItem(KEYS.REFRESH_TOKEN, refreshToken);
+    });
   },
 
   async getAccessToken(): Promise<string | null> {
@@ -104,7 +110,7 @@ export const secureStorage = {
   },
 
   async setUser(user: StoredUser): Promise<void> {
-    await setItem(KEYS.USER_JSON, JSON.stringify(user));
+    await writeSession(() => setItem(KEYS.USER_JSON, JSON.stringify(user)));
   },
 
   async getUser(): Promise<StoredUser | null> {
@@ -118,10 +124,8 @@ export const secureStorage = {
   },
 
   async clearSession(): Promise<void> {
-    await Promise.all([
-      deleteItem(KEYS.ACCESS_TOKEN),
-      deleteItem(KEYS.REFRESH_TOKEN),
-      deleteItem(KEYS.USER_JSON),
-    ]);
+    await writeSession(async () => {
+      await Promise.all([deleteItem(KEYS.ACCESS_TOKEN), deleteItem(KEYS.REFRESH_TOKEN), deleteItem(KEYS.USER_JSON)]);
+    });
   },
 };

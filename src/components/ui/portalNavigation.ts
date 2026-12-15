@@ -58,6 +58,7 @@ export const portalNavigation: Record<EffectiveAppRole, { core: PortalItem[]; ex
     extra: [
       item('/school-admin/departments', 'Khoa / Bộ môn', 'Departments', Layers),
       item('/school-admin/billing', 'Gói dịch vụ', 'Subscription plans', CreditCard),
+      item('/school-admin/support', 'Hỗ trợ cơ sở', 'Campus support', Headphones),
     ],
   },
   manager: {

@@ -25,3 +25,32 @@
 - **Flashcards**: Lecturer tạo Deck/Card/Class Access/Publish -> Student lật thẻ SRS & làm Flashcard Test (`>=50%` tăng streak).
 - **School Admin**: Import danh sách SV (bao gồm case vượt `student_limit` gặp `STUDENT_LIMIT_EXCEEDED`), tạo/sửa lớp, học kỳ, môn học, nâng cấp gói PayOS.
 - **Platform Manager & Superadmin**: Khóa/mở/mời trường, nhắc gia hạn, quản lý Manager/Plan, Approve/Reject/Execute Refund có confirmation chống double-click.
+
+## Kiểm thử hồi quy của lần tích hợp này
+
+Tệp tự động `src/config/api.test.ts` kiểm thử lớp HTTP Mobile với Axios adapter hoặc spy. Các test này không gửi request ghi dữ liệu lên Backend.
+
+- Tenant header chỉ có trên request theo trường; request thiếu cơ sở bị chặn.
+- Refresh được đồng bộ trong phiên; đọc có thể retry và import không tự phát lại.
+- Phản hồi thành công cũ bị hủy khi đổi trường A → B → A hoặc đổi phiên.
+- Checkout gửi đầy đủ giá, hạn mức, phiên bản điều khoản và trạng thái đồng ý.
+- Xem trước xác minh cơ sở không gửi Bearer/school header; phân công gửi đúng campus.
+- Xuất bảng điểm yêu cầu dữ liệu binary XLSX từ API thực; role navigation không dùng chung portal.
+
+Kịch bản cần thực hiện trên thiết bị và Backend dev có dữ liệu riêng
+
+1. Mở link xác minh và lời mời mới; xác nhận đủ hai ô, dùng đúng tài khoản hoặc tạo mật khẩu theo lời mời.
+2. Đổi giữa hai cơ sở và thực hiện truy vấn học vụ; thử lại với cơ sở bị khóa hoặc tài khoản hết quyền.
+3. Kiểm tra tạo checkout trong sandbox được phép, quay lại khi đang chờ rồi đợi Backend xác nhận. Kiểm tra hủy, hết hạn, điều khoản đổi và gói không đủ hạn mức.
+4. Thử import người dùng theo cơ sở, hết quota, năm bước khai báo AI, nộp bản nháp/nộp lại và tải bảng điểm ở lớp của giảng viên.
+5. Gửi hỗ trợ giữa School Admin và Manager được phân công; thử ở phiên Manager khác và kiểm tra thông báo khi app ở tiền cảnh.
+6. Xác minh luồng hoàn tiền với dữ liệu fixture dev; thao tác ghi nhận đòi tham chiếu khoản đã chuyển. Không bấm trên giao dịch thật trong QA.
+
+## Kết quả trên workspace
+
+- TypeScript kiểm tra qua với `npm run typecheck`.
+- ESLint ghi nhận 0 lỗi và 23 cảnh báo.
+- Jest qua 14/14 test ở lớp Mobile.
+- Expo Doctor qua 20/20 kiểm tra với các gói SDK 58 có trong workspace.
+- Metro đã nối bundle JavaScript cho Android và iOS với `--no-bytecode`. Lần xuất có Hermes bytecode bị Windows từ chối quyền chạy trình biên dịch.
+- Chưa xác minh thiết bị Android/iOS hoặc luồng đầu cuối với API dev có account đúng các vai trò. Thanh toán và hoàn tiền thật không được thực hiện trong đợt kiểm tra.

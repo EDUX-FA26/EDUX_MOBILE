@@ -10,9 +10,31 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { RADIUS, SPACING } from '../../theme/tokens';
+
+export function AnimatedSection({
+  children,
+  delay = 0,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  style?: ViewStyle;
+}) {
+  return (
+    <Animated.View entering={FadeInDown.duration(320).delay(delay)} style={style}>
+      {children}
+    </Animated.View>
+  );
+}
 
 export function Card({
   children,
@@ -102,6 +124,7 @@ export function Button({
       disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.button,
         {
@@ -152,6 +175,7 @@ export function InputField({
         ]}
       >
         <TextInput
+          accessibilityLabel={label ?? props.placeholder}
           placeholderTextColor={colors.textMuted}
           style={[styles.input, { color: colors.text }, style]}
           {...props}
@@ -206,6 +230,8 @@ export function ChipBar({
         return (
           <Pressable
             key={item.key}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             onPress={() => onSelect(item.key)}
             style={[
               styles.chip,

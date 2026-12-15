@@ -27,33 +27,37 @@ export interface TenantContext {
   schoolName?: string;
   schoolCode?: string;
   schoolStatus?: string;
+  approvedCampus?: boolean;
+  requiresActivation?: boolean;
+  setupCompleted?: boolean;
+  academicAccess?: boolean;
   subscription?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
 export const AuthService = {
   async login(identifier: string, password: string): Promise<LoginResponse> {
-    const { data } = await api.post('/auth/login', { identifier, password });
+    const { data } = await api.post('/auth/login', { identifier, password }, { anonymous: true });
     return data;
   },
 
   async googleLogin(credential: string): Promise<LoginResponse> {
-    const { data } = await api.post('/auth/google', { credential });
+    const { data } = await api.post('/auth/google', { credential }, { anonymous: true });
     return data;
   },
 
   async logout(): Promise<{ success?: boolean }> {
-    const { data } = await api.post('/auth/logout', {}, { skipAuthRefresh: true });
+    const { data } = await api.post('/auth/logout', {}, { skipAuthRefresh: true, timeout: 5000 });
     return data;
   },
 
   async forgotPassword(email: string): Promise<{ success: boolean; message?: string }> {
-    const { data } = await api.post('/auth/forgot-password', { email });
+    const { data } = await api.post('/auth/forgot-password', { email }, { anonymous: true });
     return data;
   },
 
   async resetPassword(token: string, newPassword: string): Promise<{ success: boolean; message?: string }> {
-    const { data } = await api.post('/auth/reset-password', { token, new_password: newPassword });
+    const { data } = await api.post('/auth/reset-password', { token, new_password: newPassword }, { anonymous: true });
     return data;
   },
 
@@ -93,6 +97,25 @@ export const AuthService = {
   },
 };
 
+export type BillingOffer = {
+  id: string;
+  name: string;
+  description?: string;
+  price_monthly: number | string;
+  price_yearly: number | string;
+  student_limit: number | null;
+  terms_id: string | null;
+  terms_version: number | null;
+  terms_content: string | null;
+};
+export type BillingCheckoutPayload = {
+  plan_id: string;
+  billing_cycle: 'monthly' | 'yearly';
+  terms_id: string;
+  accepted: true;
+  reviewed_price: number;
+  reviewed_student_limit: number | null;
+};
 export const SchoolContextService = {
   async getMySchools(): Promise<{ success?: boolean; schools: SchoolMembershipItem[] }> {
     const { data } = await api.get('/schools/mine');
@@ -106,6 +129,18 @@ export const SchoolContextService = {
     return data;
   },
 
+  async acceptInvitation(token: string) {
+    const { data } = await api.post('/schools/invitations/accept', { token });
+    return data;
+  },
+  async getSupport() {
+    const { data } = await api.get('/schools/support', { schoolScoped: true });
+    return data;
+  },
+  async requestSupport(payload: { category: 'support' | 'plan_upgrade'; subject?: string; message: string }) {
+    const { data } = await api.post('/schools/support', payload, { schoolScoped: true });
+    return data;
+  },
   async getSchoolSettings() {
     const { data } = await api.get('/schools/settings', { schoolScoped: true });
     return data;
@@ -126,7 +161,7 @@ export const SchoolContextService = {
     return data;
   },
 
-  async createBillingCheckout(payload: { plan_id: string; billing_cycle: 'monthly' | 'yearly' }) {
+  async createBillingCheckout(payload: BillingCheckoutPayload) {
     const { data } = await api.post('/schools/billing/checkout', payload, { schoolScoped: true });
     return data;
   },

@@ -11,7 +11,7 @@ export function LoadingView({ message }: { message?: string }) {
   const { colors } = useAppTheme();
   const { t } = useLanguage();
   return (
-    <View style={[styles.centerWrap, { backgroundColor: colors.background }]}>
+    <View accessibilityRole="progressbar" accessibilityLiveRegion="polite" style={[styles.centerWrap, { backgroundColor: colors.background }]}>
       <ActivityIndicator size="large" color={colors.primary} />
       <Text style={[styles.centerText, { color: colors.textMuted }]}>
         {message || t.common.loading}
@@ -21,9 +21,11 @@ export function LoadingView({ message }: { message?: string }) {
 }
 
 export function ErrorView({
+  title,
   message,
   onRetry,
 }: {
+  title?: string;
   message?: string;
   onRetry?: () => void;
 }) {
@@ -34,7 +36,7 @@ export function ErrorView({
       <View style={[styles.iconCircle, { backgroundColor: colors.errorSoft }]}>
         <AlertTriangle size={24} color={colors.error} />
       </View>
-      <Text style={[styles.stateTitle, { color: colors.text }]}>{t.common.errorGeneric}</Text>
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.stateTitle, { color: colors.text }]}>{title || t.common.errorGeneric}</Text>
       {message ? <Text style={[styles.stateMsg, { color: colors.textMuted }]}>{message}</Text> : null}
       {onRetry ? <Button label={t.common.retry} onPress={onRetry} variant="secondary" /> : null}
     </Card>
@@ -186,6 +188,8 @@ const styles = StyleSheet.create({
   stateMsg: {
     fontSize: 13,
     textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 440,
   },
   statTile: {
     flex: 1,

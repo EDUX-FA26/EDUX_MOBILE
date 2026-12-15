@@ -217,7 +217,7 @@ export const TopicApi = {
     const { data } = await api.post('/topics/proposals', payload, { schoolScoped: true });
     return data;
   },
-  async reviewProposal(topicId: string, payload: { status: 'approved' | 'rejected'; reviewNote?: string }) {
+  async reviewProposal(topicId: string, payload: { status: 'approved' | 'rejected'; name?: string; code?: string | null; description?: string; reviewNote?: string }) {
     const { data } = await api.put(`/topics/${topicId}/review`, payload, { schoolScoped: true });
     return data;
   },

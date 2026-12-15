@@ -1,5 +1,6 @@
 const normalizeUrl = (value?: string): string => (value ? value.trim().replace(/\/+$/, '') : '');
-const apiUrl = normalizeUrl(process.env.EXPO_PUBLIC_API_URL);
+const baseApiUrl = normalizeUrl(process.env.EXPO_PUBLIC_API_URL);
+const apiUrl = baseApiUrl && !baseApiUrl.endsWith('/api') ? baseApiUrl + '/api' : baseApiUrl;
 
 export const env = {
   API_URL: apiUrl,

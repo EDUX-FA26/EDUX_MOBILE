@@ -1,77 +1,176 @@
 import React, { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Bell, Search } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, ChipBar, InputField, SectionTitle } from '../../components/ui/Primitives';
-import { ItemCard, ItemList, MutationError, WorkspaceScreen, useCopy } from '../../components/ui/WorkspaceScreen';
-import { useSchoolStore } from '../../store/schoolStore';
+import { Badge, Button, Card, ChipBar, InputField, SectionTitle } from '../../components/ui/Primitives';
+import { ItemCard, ItemList, MutationError, PageNavigator, WorkspaceScreen, useCopy } from '../../components/ui/WorkspaceScreen';
+import { useSchoolStore, type EffectiveAppRole } from '../../store/schoolStore';
 import { useAuthStore } from '../../store/authStore';
+import { useAppTheme } from '../../theme/ThemeProvider';
+import { useLanguage } from '../../locales';
+import { getPageCount, type SchoolSearchResult } from '../../services/api/contracts';
+import { EmptyView } from '../../components/ui/StateViews';
 import { getActiveSchoolId } from '../../store/tenantSession';
 import { AuthService } from '../../services/api/auth.service';
 import { NotificationApi, ForumApi, SearchApi } from '../../services/api/dashboard.service';
 import { PlatformApi } from '../../services/api/platform.service';
-import { ClassApi, MaterialApi } from '../../services/api/studentAcademic.service';
+import { ClassApi, MaterialApi, type ClassMaterial } from '../../services/api/studentAcademic.service';
 import { AdminApi } from '../../services/api/admin.service';
 import { ProjectsApi } from '../../services/api/learning.service';
 import { downloadAndShareFile, pickDocumentAsset } from '../../utils/fileHelper';
 
 export function NotificationsScreen() {
-  const copy = useCopy();
   const schoolId = useSchoolStore(s => s.currentTenant?.schoolId);
   const userId = useAuthStore(s => s.user?.id);
   const role = useSchoolStore(s => s.getEffectiveRole());
   const platform = role === 'manager' || role === 'superadmin';
+  return <Inbox key={`${userId}:${schoolId}:${role}`} schoolId={schoolId} userId={userId} platform={platform} />;
+}
+
+function Inbox({ schoolId, userId, platform }: { schoolId?: string; userId?: string; platform: boolean }) {
+  const copy = useCopy();
+  const { language } = useLanguage();
+  const { colors } = useAppTheme();
   const client = useQueryClient();
   const [page, setPage] = useState(1);
-  const key = platform ? ['platform','notifications',userId] : ['notifications', schoolId, userId];
-  const notifications = useQuery({ queryKey: [...key,page], queryFn: () => platform ? PlatformApi.getNotifications({page,limit:20}) : NotificationApi.list({page,limit:20}) });
-  const mark = useMutation({ mutationFn: (id?: string) => platform ? id ? PlatformApi.markNotificationRead(id) : PlatformApi.markAllNotificationsRead() :
-    id ? NotificationApi.markAsRead(id) : NotificationApi.markAllAsRead(),
+  const key = platform ? ['platform', 'notifications', userId] : ['notifications', schoolId, userId];
+  const inbox = useQuery({
+    queryKey: [...key, page],
+    queryFn: () => platform ? PlatformApi.getNotifications({ page, limit: 20 }) : NotificationApi.list({ page, limit: 20 }),
+    enabled: Boolean(userId && (platform || schoolId)),
+  });
+  const unread = useQuery({
+    queryKey: [...key, 'unread-count'],
+    queryFn: () => platform ? PlatformApi.getNotifications({ limit: 1 }) : NotificationApi.listUnread({ limit: 1 }),
+    enabled: Boolean(userId && (platform || schoolId)),
+    refetchInterval: 60_000,
+  });
+  const mark = useMutation({
+    mutationFn: (id?: string) => platform
+      ? (id ? PlatformApi.markNotificationRead(id) : PlatformApi.markAllNotificationsRead())
+      : (id ? NotificationApi.markAsRead(id) : NotificationApi.markAllAsRead()),
     onSuccess: () => client.invalidateQueries({ queryKey: key }),
   });
-  type Notice = {id:string;title:string;message:string;is_read?:boolean};
-  const payload = notifications.data?.data;
-  const entries: Notice[] = Array.isArray(payload) ? payload : payload?.items ?? payload?.notifications ?? [];
-  const limit = notifications.data?.pagination?.totalPages ?? payload?.pagination?.totalPages ?? Math.ceil((notifications.data?.pagination?.total ?? 0) / 20);
-  return <WorkspaceScreen title={copy('Thông báo','Notifications')} query={notifications}>
+  const entries = inbox.data?.data ?? [];
+  const unreadCount = unread.data?.unread_count;
+  const total = inbox.data?.pagination.total;
+  return <WorkspaceScreen title={copy('Thông báo', 'Notifications')}
+    subtitle={platform ? copy('Hộp thư nền tảng', 'Platform inbox') : copy('Hộp thư của cơ sở đang chọn', 'Inbox for the selected campus')}
+    query={inbox} refreshing={inbox.isRefetching || unread.isRefetching}
+    onRefresh={() => { void inbox.refetch(); void unread.refetch(); }}>
+    {total !== undefined && total > 0 ? <Card highlighted>
+      <View style={sharedStyles.row}>
+        <View style={[sharedStyles.icon, { backgroundColor: colors.card }]}><Bell size={20} color={colors.primary} /></View>
+        <View style={sharedStyles.grow}>
+          <Text style={[sharedStyles.title, { color: colors.text }]}>
+            {unreadCount != null ? copy(`${unreadCount} thông báo chưa đọc`, `${unreadCount} unread`) : copy('Thông báo gần đây', 'Recent notifications')}
+          </Text>
+          <Text style={[sharedStyles.meta, { color: colors.textSecondary }]}>{copy(`${total} thông báo`, `${total} notifications`)}</Text>
+        </View>
+      </View>
+      <Button label={copy('Đánh dấu tất cả đã đọc', 'Mark all as read')} variant="outline" multilineLabel
+        disabled={mark.isPending || !(unreadCount ? unreadCount > 0 : entries.some(notice => !notice.is_read))}
+        loading={mark.isPending && mark.variables === undefined} onPress={() => mark.mutate(undefined)} />
+    </Card> : null}
     <MutationError error={mark.error} />
-    <Button label={copy('Đọc tất cả','Mark all as read')} variant="secondary" disabled={mark.isPending} onPress={() => mark.mutate(undefined)} />
-    <ItemList records={entries} render={notice => <ItemCard key={notice.id} title={notice.title} detail={notice.message}>
-      {!notice.is_read ? <Button label={copy('Đánh dấu đã đọc','Mark as read')} variant="ghost" disabled={mark.isPending} onPress={() => mark.mutate(notice.id)} /> : null}
-    </ItemCard>} />
-    {page > 1 ? <Button label={copy('Trang trước','Previous page')} variant="secondary" onPress={() => setPage(page - 1)} /> : null}
-    {limit > page ? <Button label={copy('Trang sau','Next page')} variant="secondary" onPress={() => setPage(page + 1)} /> : null}
+    {entries.length ? entries.map(notice => <Card key={notice.id}
+      style={!notice.is_read ? { borderColor: colors.primaryBorder, borderLeftWidth: 3 } : undefined}>
+      <View style={sharedStyles.row}>
+        <Text style={[sharedStyles.title, sharedStyles.grow, { color: colors.text }]}>{notice.title}</Text>
+        {!notice.is_read ? <Badge tone="primary" label={copy('Chưa đọc', 'Unread')} /> : null}
+      </View>
+      {notice.message ? <Text selectable style={[sharedStyles.body, { color: colors.textSecondary }]}>{notice.message}</Text> : null}
+      {notice.created_at ? <Text style={[sharedStyles.meta, { color: colors.textMuted }]}>
+        {new Date(notice.created_at).toLocaleString(language === 'vi' ? 'vi-VN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}
+      </Text> : null}
+      {!notice.is_read ? <Button label={copy('Đánh dấu đã đọc', 'Mark as read')} variant="ghost"
+        loading={mark.isPending && mark.variables === notice.id} disabled={mark.isPending}
+        onPress={() => mark.mutate(notice.id)} /> : null}
+    </Card>) : <EmptyView title={copy('Chưa có thông báo', 'No notifications yet')}
+      subtitle={copy('Thông báo mới sẽ xuất hiện tại đây.', 'New notifications will appear here.')} />}
+    <PageNavigator page={page} count={getPageCount(inbox.data?.pagination)} onChange={setPage} />
   </WorkspaceScreen>;
 }
 
 export function SearchScreen() {
-  const copy = useCopy();
   const schoolId = useSchoolStore(s => s.currentTenant?.schoolId);
   const role = useSchoolStore(s => s.getEffectiveRole());
+  return <SchoolSearch key={schoolId} schoolId={schoolId} role={role} />;
+}
+
+function SchoolSearch({ schoolId, role }: { schoolId?: string; role: EffectiveAppRole | null }) {
+  const copy = useCopy();
+  const { colors } = useAppTheme();
   const [draft, edit] = useState('');
   const [term, setTerm] = useState('');
+  const [filter, setFilter] = useState<SchoolSearchResult['type'] | 'all'>('all');
   const [page, setPage] = useState(1);
-  const search = useQuery({ queryKey: ['school-search', schoolId, term, page], queryFn: () => SearchApi.search({ q:term, page, limit:20 }),
-    enabled:Boolean(term && schoolId) });
-  type Result = { id:string;type:string;title:string;description?:string;class_id?:string };
-  const rows: Result[] = search.data?.data ?? [];
-  return <WorkspaceScreen title={copy('Tìm kiếm','Search')}>
-    <InputField label={copy('Nội dung tìm kiếm','Search term')} value={draft} onChangeText={edit} maxLength={100} />
-    <Button label={copy('Tìm','Search')} disabled={!draft.trim()} loading={search.isFetching} onPress={() => {setPage(1);setTerm(draft.trim());}} />
-    <MutationError error={search.error} />
-    {search.isSuccess ? <ItemList records={rows} render={row => <ItemCard key={row.type + row.id} title={row.title} detail={row.description || row.type}>
-      {row.type === 'class' && role === 'student' ? <Button label={copy('Mở lớp','Open class')} onPress={() =>
-        router.push(`/(student)/classes/${row.id}` as never)} /> : null}
-      {row.type === 'class' && role === 'lecturer' ? <Button label={copy('Mở lớp','Open class')} onPress={() =>
-        router.push(`/(lecturer)/classes/${row.id}` as never)} /> : null}
-      {row.type === 'assignment' && role === 'student' ? <Button label={copy('Mở bài tập','Open assignment')} onPress={() =>
-        router.push(`/(student)/assignments/${row.id}` as never)} /> : null}
-      {row.type === 'flashcard' && role === 'student' ? <Button label={copy('Mở bộ thẻ','Open deck')} onPress={() =>
-        router.push(`/(student)/flashcards/${row.id}` as never)} /> : null}
-    </ItemCard>} /> : null}
-    {page > 1 ? <Button label={copy('Trang trước','Previous page')} variant="secondary" onPress={() => setPage(page - 1)} /> : null}
-    {(search.data?.pagination?.total ?? 0) > page * 20 ? <Button label={copy('Trang sau','Next page')} variant="secondary" onPress={() => setPage(page + 1)} /> : null}
+  const search = useQuery({
+    queryKey: ['school-search', schoolId, term, page, filter],
+    queryFn: () => SearchApi.search({ q: term, page, limit: 20, type: filter === 'all' ? undefined : filter }),
+    enabled: Boolean(term && schoolId),
+  });
+  const names = {
+    all: copy('Tất cả', 'All'), class: copy('Lớp học', 'Classes'), assignment: copy('Bài tập', 'Assignments'),
+    material: copy('Tài liệu', 'Materials'), flashcard: copy('Thẻ ghi nhớ', 'Flashcards'),
+  };
+  const submit = () => {
+    const next = draft.trim();
+    if (!next) return;
+    setPage(1);
+    setTerm(next);
+    if (next === term && page === 1) void search.refetch();
+  };
+  const openResult = (item: SchoolSearchResult) => {
+    if (item.type === 'material' && item.class_id) router.push(`/(shared)/materials/${item.class_id}` as never);
+    if (item.type === 'class' && (role === 'student' || role === 'lecturer')) router.push(`/(${role})/classes/${item.id}` as never);
+    if (item.type === 'class' && role === 'school_admin') router.push({ pathname: '/school-admin/classes', params: { search: item.title } } as never);
+    if (item.type === 'assignment' && role === 'student') router.push(`/(student)/assignments/${item.id}` as never);
+    if (item.type === 'assignment' && role === 'lecturer') router.push({ pathname: '/(lecturer)/assignments/manage', params: { assignmentId: item.id } } as never);
+    if (item.type === 'flashcard' && role === 'student') router.push(`/(student)/flashcards/${item.id}` as never);
+  };
+  return <WorkspaceScreen title={copy('Tìm kiếm', 'Search')} query={term && schoolId ? search : undefined} toolbar={<Card>
+    <InputField label={copy('Tìm trong cơ sở', 'Search this campus')} placeholder={copy('Lớp, bài tập hoặc tên tài liệu', 'Class, assignment or file name')}
+      value={draft} onChangeText={edit} maxLength={100} returnKeyType="search" onSubmitEditing={submit} />
+    <ChipBar selectedKey={filter} items={Object.entries(names).map(([key, label]) => ({ key, label }))}
+      onSelect={key => { setPage(1); setFilter(key as typeof filter); }} />
+    <Button label={copy('Tìm kiếm', 'Search')} icon={<Search size={17} color="#FFFFFF" />}
+      disabled={!schoolId || !draft.trim()} loading={Boolean(term && search.isFetching)} onPress={submit} />
+  </Card>}>
+    {!term ? <EmptyView title={copy('Nhập từ khóa để bắt đầu', 'Enter a search term')} /> : null}
+    {search.data ? <>
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary }}>
+        {copy(`${search.data.pagination.total} kết quả cho “${term}”`, `${search.data.pagination.total} results for “${term}”`)}
+      </Text>
+      {search.data.data.length ? search.data.data.map(item => {
+        const canOpen = item.type === 'class' || (item.type === 'material' && item.class_id) ||
+          (item.type === 'assignment' && role !== 'school_admin') || (item.type === 'flashcard' && role === 'student');
+        return <Card key={item.type + item.id}>
+          <View style={sharedStyles.row}>
+            <Text style={[sharedStyles.title, sharedStyles.grow, { color: colors.text }]}>{item.title}</Text>
+            <Badge tone="info" label={names[item.type]} />
+          </View>
+          {item.subtitle ? <Text style={[sharedStyles.meta, { color: colors.textMuted }]}>{item.subtitle}</Text> : null}
+          {item.description ? <Text numberOfLines={3} style={[sharedStyles.body, { color: colors.textSecondary }]}>{item.description}</Text> : null}
+          {canOpen ? <Button label={item.type === 'material' ? copy('Mở tài liệu lớp', 'Open class materials') : copy('Mở kết quả', 'Open result')}
+            variant="secondary" onPress={() => openResult(item)} /> : null}
+        </Card>;
+      }) : <EmptyView title={copy('Không tìm thấy kết quả', 'No results found')}
+        subtitle={copy('Thử từ khóa khác hoặc chọn Tất cả.', 'Try a different term or select All.')} />}
+      <PageNavigator page={page} count={getPageCount(search.data.pagination)} onChange={setPage} />
+    </> : null}
   </WorkspaceScreen>;
 }
+
+const sharedStyles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  grow: { flex: 1, minWidth: 0 },
+  icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 16, fontWeight: '800', lineHeight: 22 },
+  meta: { fontSize: 12, lineHeight: 18 },
+  body: { fontSize: 14, lineHeight: 21 },
+});
 
 export function ProfileEdit() {
   const copy = useCopy();
@@ -102,32 +201,72 @@ export function ProfileEdit() {
 }
 
 export function MaterialsScreen() {
-  const { classId } = useLocalSearchParams<{classId:string}>();
-  const copy = useCopy();
+  const { classId, slotId, slotLabel } = useLocalSearchParams<{ classId: string; slotId?: string; slotLabel?: string }>();
   const schoolId = useSchoolStore(s => s.currentTenant?.schoolId);
+  return <MaterialsList key={`${schoolId}:${classId}:${slotId}`} schoolId={schoolId} classId={classId}
+    slotId={slotId} slotLabel={slotLabel} />;
+}
+
+function MaterialsList({ schoolId, classId, slotId, slotLabel }: { schoolId?: string; classId: string; slotId?: string; slotLabel?: string }) {
+  const copy = useCopy();
+  const { colors } = useAppTheme();
   const role = useSchoolStore(s => s.getEffectiveRole());
-  const materials = useQuery({ queryKey:['materials',schoolId,classId], queryFn: () => MaterialApi.getClassMaterials(classId), enabled: Boolean(classId) });
-  const upload = useMutation({ mutationFn:async () => {
-    const file = await pickDocumentAsset();
-    if (!file) return;
-    if (!schoolId || schoolId !== getActiveSchoolId()) throw Error(copy('Bạn đã đổi trường. Hãy chọn lại tệp.', 'School changed. Please select the file again.'));
-    return MaterialApi.uploadClassMaterial(classId,{file});
-  },onSuccess: () => materials.refetch() });
-  const download = useMutation({ mutationFn:async (row:{id:string;file_name?:string}) => {
-    const res = await MaterialApi.getMaterialDownloadUrl(row.id);
-    const url = res.data?.download_url ?? res.data?.url ?? res.url;
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw Error(copy('Thiếu đường dẫn tải xuống.','Download URL missing.'));
-    await downloadAndShareFile({url,fileName:row.file_name ?? 'edux-document'});
-  }});
-  type Material={ id:string; title?:string; file_name?:string; description?:string };
-  const payload = materials.data?.data;
-  const rows:Material[] = Array.isArray(payload) ? payload : payload?.materials ?? [];
-  return <WorkspaceScreen title={copy('Tài liệu lớp','Class materials')} query={materials}>
+  const canUpload = role === 'lecturer' || role === 'school_admin';
+  const [page, setPage] = useState(1);
+  const [title, setTitle] = useState('');
+  const materials = useQuery({
+    queryKey: ['materials', schoolId, classId, slotId, page],
+    queryFn: async () => {
+      if (slotId) return { ...(await MaterialApi.getSlotMaterials(slotId, classId)), pagination: undefined };
+      return MaterialApi.getClassMaterials(classId, { page, limit: 20 });
+    },
+    enabled: Boolean(schoolId && classId),
+  });
+  const upload = useMutation({
+    mutationFn: async () => {
+      const file = await pickDocumentAsset();
+      if (!file) return false;
+      if (!schoolId || schoolId !== getActiveSchoolId()) throw new Error(copy('Bạn đã đổi trường. Hãy chọn lại tệp.', 'School changed. Please select the file again.'));
+      if (slotId) await MaterialApi.uploadSlotMaterial(slotId, file, title.trim() || undefined);
+      else await MaterialApi.uploadClassMaterial(classId, { file, title });
+      return true;
+    },
+    onSuccess: saved => {
+      if (!saved) return;
+      setTitle('');
+      if (page === 1) void materials.refetch();
+      else setPage(1);
+    },
+  });
+  const download = useMutation({
+    mutationFn: async (row: ClassMaterial) => {
+      const response = await MaterialApi.getMaterialDownloadUrl(row.id);
+      const url = response.data?.download_url ?? response.data?.url;
+      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error(copy('Thiếu đường dẫn tải xuống.', 'Download link missing.'));
+      await downloadAndShareFile({ url, fileName: response.data?.file_name ?? row.file_name ?? 'edux-document' });
+    },
+  });
+  const rows = materials.data?.data ?? [];
+  return <WorkspaceScreen title={slotId ? copy('Tài liệu buổi học', 'Session materials') : copy('Tài liệu lớp', 'Class materials')}
+    subtitle={slotLabel} query={materials}>
     <MutationError error={upload.error || download.error} />
-    {role === 'lecturer' || role === 'school_admin' ? <Button label={copy('Tải tài liệu lên','Upload material')} loading={upload.isPending} onPress={() => upload.mutate()} /> : null}
-    <ItemList records={rows} render={row => <ItemCard key={row.id} title={row.title || row.file_name || copy('Tài liệu','Material')} detail={row.description}>
-      <Button label={copy('Tải xuống','Download')} variant="secondary" disabled={download.isPending} onPress={() => download.mutate(row)} />
-    </ItemCard>} />
+    {canUpload ? <Card>
+      <InputField label={copy('Tên tài liệu', 'Material title')} placeholder={copy('Để trống để dùng tên tệp', 'Uses the file name if left empty')}
+        value={title} onChangeText={setTitle} maxLength={255} editable={!upload.isPending} />
+      <Button label={copy('Chọn và tải tệp lên', 'Choose and upload file')} loading={upload.isPending}
+        onPress={() => upload.mutate()} />
+      {upload.data === true ? <Text accessibilityLiveRegion="polite" style={{ color: colors.success }}>
+        {copy('Đã tải tài liệu lên.', 'Material uploaded.')}
+      </Text> : null}
+    </Card> : null}
+    {rows.length ? rows.map(row => <Card key={row.id}>
+      <Text style={[sharedStyles.title, { color: colors.text }]}>{row.title || row.file_name}</Text>
+      {row.description ? <Text selectable style={[sharedStyles.body, { color: colors.textSecondary }]}>{row.description}</Text> : null}
+      {row.file_name && row.file_name !== row.title ? <Text style={[sharedStyles.meta, { color: colors.textMuted }]}>{row.file_name}</Text> : null}
+      <Button label={copy('Tải xuống', 'Download')} variant="secondary" disabled={download.isPending}
+        loading={download.isPending && download.variables?.id === row.id} onPress={() => download.mutate(row)} />
+    </Card>) : <EmptyView title={copy('Chưa có tài liệu', 'No materials yet')} />}
+    <PageNavigator page={page} count={getPageCount(materials.data?.pagination)} onChange={setPage} />
   </WorkspaceScreen>;
 }
 
