@@ -19,6 +19,18 @@ Bỏ qua `Copy-Item` nếu bạn đã có `.env`. Sửa `EXPO_PUBLIC_API_URL` th
 
 Kiểm tra `/health` trên địa chỉ backend, rồi chạy `npx expo start --clear`. `EXPO_PUBLIC_SOCKET_URL` có thể để trống nếu Socket.IO cùng host với API. Điền Google OAuth client ID phù hợp nếu cần đăng nhập Google trên thiết bị.
 
+## Cấu hình APK trên EAS
+
+Trong Expo Dashboard, thêm `EXPO_PUBLIC_API_URL` vào môi trường của profile dùng để build, ví dụ `preview` khi tạo APK nội bộ. Dùng địa chỉ HTTPS mà thiết bị có thể truy cập nếu phát hành APK ngoài Wi-Fi phát triển. Thêm `EXPO_PUBLIC_SOCKET_URL` nếu Socket.IO dùng địa chỉ khác. Các khóa dịch vụ và mật khẩu thuộc cấu hình của EDUX-BACKEND.
+
+Sau khi đặt biến, chạy `npx eas-cli@latest build --platform android --profile preview` để tạo APK mới. EAS sẽ dừng sớm nếu URL API bị thiếu hoặc sai định dạng.
+
+Nếu Backend chỉ chạy trên máy Windows và bạn cần APK cho Android Emulator, dùng profile `preview-emulator`. APK này hiển thị tên **EDUX Emulator** và gọi Backend local qua `10.0.2.2:5000`.
+
+```powershell
+npx eas-cli@latest build --platform android --profile preview-emulator
+```
+
 ## Kiểm tra
 
 ```powershell

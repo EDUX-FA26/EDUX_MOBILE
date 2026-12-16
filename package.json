@@ -56,6 +56,7 @@
   },
   "scripts": {
     "start": "expo start",
+    "eas-build-pre-install": "node scripts/check-build-env.js",
     "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",

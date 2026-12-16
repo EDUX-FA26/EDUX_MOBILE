@@ -11,6 +11,18 @@
     "preview": {
       "distribution": "internal"
     },
+    "preview-emulator": {
+      "extends": "preview",
+      "environment": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EDUX_ANDROID_EMULATOR": "1",
+        "EXPO_PUBLIC_API_URL": "http://10.0.2.2:5000/api",
+        "EXPO_PUBLIC_SOCKET_URL": "http://10.0.2.2:5000"
+      }
+    },
     "production": {
       "autoIncrement": true
     }
