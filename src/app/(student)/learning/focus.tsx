@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Pause, Play, Plus, Timer } from 'lucide-react-native';
+import { BarChart3, CheckCircle2, Pause, Play, Plus, Timer } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ApiErrorView, MutationError, useCopy } from '../../../components/ui/WorkspaceScreen';
+import { useAuthStore } from '../../../store/authStore';
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
 import { Badge, Button, Card } from '../../../components/ui/Primitives';
 import { LoadingView, StatTile } from '../../../components/ui/StateViews';
 import { FocusApi } from '../../../services/api/learning.service';
-import { computeFocusTimerState, FocusSessionLike } from '../../../utils/aiAuditHelper';
+import { readFocusPhase } from '../../../utils/focusClock';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
-import { extractApiErrorMessage } from '../../../config/api';
 import { SPACING } from '../../../theme/tokens';
 
 function formatClock(totalSeconds: number): string {
@@ -21,87 +23,117 @@ function formatClock(totalSeconds: number): string {
 
 export default function StudentFocusRoomScreen() {
   const queryClient = useQueryClient();
+  const userId = useAuthStore(s => s.user?.id);
+  const copy = useCopy();
   const { colors } = useAppTheme();
   const { t } = useLanguage();
-  const [nowMs, setNowMs] = useState(Date.now());
+  const [nowMs, setNowMs] = useState(Date.now);
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
 
   const currentQuery = useQuery({
-    queryKey: ['focus', 'current'],
+    queryKey: ['focus', userId, 'current'],
     queryFn: () => FocusApi.getCurrentSession(),
   });
 
   const overviewQuery = useQuery({
-    queryKey: ['focus', 'overview'],
+    queryKey: ['focus', userId, 'overview', 'last_7_days'],
     queryFn: () => FocusApi.getOverview('last_7_days'),
   });
 
-  const session = (currentQuery.data?.data || null) as (FocusSessionLike & { id?: string }) | null;
-  const timer = computeFocusTimerState(session, nowMs);
+  const prefs = useQuery({ queryKey: ['focus', userId, 'preferences'], queryFn: FocusApi.getPreferences });
+  const preferredMinutes = prefs.data?.data.preferences.focusMinutes;
+  const session = currentQuery.data?.data ?? null;
+  const running = session?.status === 'IN_PROGRESS';
+  const timer = session ? readFocusPhase(session, currentQuery.dataUpdatedAt, nowMs) : null;
+  const { refetch: syncTimer } = currentQuery;
 
   useEffect(() => {
-    if (!timer.isRunning) return;
+    if (!running) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [timer.isRunning]);
+  }, [running]);
+  useEffect(() => {
+    if (!timer?.waitingForNextPhase) return;
+    const sync = () => { void syncTimer({ cancelRefetch: false }); };
+    const first = setTimeout(sync, 0);
+    const retry = setInterval(sync, 5000);
+    return () => { clearTimeout(first); clearInterval(retry); };
+  }, [syncTimer, timer?.waitingForNextPhase]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        setNowMs(Date.now());
+        void syncTimer({ cancelRefetch: false });
+      }
+    });
+    return () => subscription.remove();
+  }, [syncTimer]);
 
   if (currentQuery.isLoading) return <LoadingView />;
 
-  const overview = overviewQuery.data?.data || {};
+  const metrics = overviewQuery.data?.data.metrics;
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setBusy(true);
+    setActionError(null);
     try {
       await fn();
       setNowMs(Date.now());
-      await queryClient.invalidateQueries({ queryKey: ['focus'] });
+      await queryClient.invalidateQueries({ queryKey: ['focus', userId] });
     } catch (err) {
-      Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
+      setActionError(err);
     } finally {
       setBusy(false);
     }
   };
+  const phaseLabel = session?.timerMode === 'stopwatch' ? copy('Đồng hồ bấm giờ', 'Stopwatch')
+    : session?.phase === 'SHORT_BREAK' ? copy('Nghỉ ngắn', 'Short break')
+      : session?.phase === 'LONG_BREAK' ? copy('Nghỉ dài', 'Long break') : copy('Tập trung', 'Focus');
 
   return (
     <ScreenContainer
-      refreshing={currentQuery.isRefetching}
+      refreshing={currentQuery.isRefetching || overviewQuery.isRefetching || prefs.isRefetching}
       onRefresh={() => {
         currentQuery.refetch();
         overviewQuery.refetch();
+        prefs.refetch();
       }}
     >
       <AppHeader title={t.student.focusRoom} showBack />
+
+      {currentQuery.isError ? <ApiErrorView error={currentQuery.error} onRetry={() => void currentQuery.refetch()} /> : null}
+      <MutationError error={actionError} />
 
       <Card highlighted>
         <View style={{ alignItems: 'center', gap: 12, paddingVertical: 16 }}>
           <Timer size={32} color={colors.primary} />
           <Badge
-            label={session ? String(session.status || 'IN_PROGRESS') : 'Ready'}
-            tone={timer.isRunning ? 'success' : 'neutral'}
+            label={!session ? copy('Sẵn sàng', 'Ready') : running ? phaseLabel : copy('Đã tạm dừng', 'Paused')}
+            tone={running ? 'success' : 'neutral'}
           />
           <Text style={{ fontSize: 44, fontWeight: '900', color: colors.text }}>
-            {session ? formatClock(timer.remainingSeconds || timer.elapsedSeconds) : '25:00'}
+            {timer ? formatClock(timer.seconds) : preferredMinutes ? formatClock(preferredMinutes * 60) : '—'}
           </Text>
           <Text style={{ fontSize: 12, color: colors.textMuted }}>
-            {session
-              ? `Elapsed: ${formatClock(timer.elapsedSeconds)}`
-              : 'Timestamp-synced Pomodoro Session'}
+            {timer?.waitingForNextPhase ? copy('Đang đồng bộ pha tiếp theo…', 'Syncing the next phase…') : phaseLabel}
           </Text>
         </View>
 
         {!session ? (
           <Button
-            label="Start 25m Focus"
+            label={copy('Bắt đầu tập trung', 'Start focus session')}
             icon={<Play size={16} color="#FFFFFF" />}
             loading={busy}
-            onPress={() => runAction(() => FocusApi.startSession({ timerMode: 'pomodoro', focusMinutes: 25 }))}
+            disabled={currentQuery.isError}
+            onPress={() => runAction(() => FocusApi.startSession({ timerMode: 'pomodoro' }))}
           />
         ) : (
           <View style={{ gap: SPACING.sm }}>
             <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
-              {timer.isRunning ? (
+              {running ? (
                 <Button
-                  label="Pause"
+                  label={copy('Tạm dừng', 'Pause')}
                   variant="secondary"
                   style={{ flex: 1 }}
                   icon={<Pause size={16} color={colors.primaryDark} />}
@@ -110,7 +142,7 @@ export default function StudentFocusRoomScreen() {
                 />
               ) : (
                 <Button
-                  label="Resume"
+                  label={copy('Tiếp tục', 'Resume')}
                   style={{ flex: 1 }}
                   icon={<Play size={16} color="#FFFFFF" />}
                   loading={busy}
@@ -118,7 +150,7 @@ export default function StudentFocusRoomScreen() {
                 />
               )}
               <Button
-                label="+5m"
+                label={copy('+5 phút', '+5 min')}
                 variant="outline"
                 style={{ flex: 1 }}
                 icon={<Plus size={16} color={colors.primary} />}
@@ -127,7 +159,7 @@ export default function StudentFocusRoomScreen() {
               />
             </View>
             <Button
-              label="Finish Session"
+              label={copy('Kết thúc phiên', 'Finish session')}
               variant="primary"
               icon={<CheckCircle2 size={16} color="#FFFFFF" />}
               loading={busy}
@@ -137,10 +169,13 @@ export default function StudentFocusRoomScreen() {
         )}
       </Card>
 
-      <View style={{ flexDirection: 'row', gap: SPACING.md }}>
-        <StatTile label="7d Focus (min)" value={overview.totalFocusMinutes ?? overview.totalMinutes ?? 0} />
-        <StatTile label="Sessions" value={overview.completedSessions ?? overview.totalSessions ?? 0} accent={colors.success} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.md }}>
+        <StatTile label={copy('Phút tập trung · 7 ngày', 'Focus minutes · 7 days')} value={metrics ? Math.round(metrics.totalFocusSeconds / 60) : '—'} />
+        <StatTile label={copy('Phiên đã hoàn thành', 'Completed sessions')} value={metrics?.completedSessions ?? '—'} accent={colors.success} />
       </View>
+      {overviewQuery.isError ? <ApiErrorView error={overviewQuery.error} onRetry={() => void overviewQuery.refetch()} /> : null}
+      <Button label={copy('Thống kê, lịch sử và cài đặt', 'Statistics, history and settings')} variant="secondary"
+        icon={<BarChart3 size={17} color={colors.primaryDark} />} onPress={() => router.push('/(student)/learning/focus-stats' as never)} />
     </ScreenContainer>
   );
 }

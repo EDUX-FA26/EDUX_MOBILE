@@ -53,6 +53,14 @@ export const ClassApi = {
     return data;
   },
 
+  async exportClassMembers(classId: string) {
+    const { data } = await api.get<ArrayBuffer>(`/classes/${classId}/members/export`, {
+      schoolScoped: true,
+      responseType: 'arraybuffer',
+    });
+    return new Uint8Array(data);
+  },
+
   async getClassSlots(classId: string) {
     const { data } = await api.get(`/classes/${classId}/slots`, { schoolScoped: true });
     return data;

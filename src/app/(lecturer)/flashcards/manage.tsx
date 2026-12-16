@@ -1,20 +1,21 @@
 import React, { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Globe, Layers, Plus } from 'lucide-react-native';
-import { ScreenContainer } from '../../../components/ui/ScreenContainer';
-import { AppHeader } from '../../../components/ui/AppHeader';
+import { Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Layers, Plus } from 'lucide-react-native';
 import { Badge, Button, Card, ChipBar, InputField } from '../../../components/ui/Primitives';
-import { EmptyView, LoadingView } from '../../../components/ui/StateViews';
+import { EmptyView } from '../../../components/ui/StateViews';
+import { ApiErrorView, MutationError, PageNavigator, WorkspaceScreen, useCopy } from '../../../components/ui/WorkspaceScreen';
 import { FlashcardApi } from '../../../services/api/learning.service';
 import { SubjectApi } from '../../../services/api/admin.service';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
-import { extractApiErrorMessage } from '../../../config/api';
 import { SPACING } from '../../../theme/tokens';
 
 export default function LecturerFlashcardManageScreen() {
+  const router = useRouter();
+  const copy = useCopy();
   const queryClient = useQueryClient();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
@@ -23,11 +24,12 @@ export default function LecturerFlashcardManageScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [subjectId, setSubjectId] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [page, setPage] = useState(1);
+  const openDeck = (deckId: string) => router.push({ pathname: '/(lecturer)/flashcards/[deckId]', params: { deckId } });
 
   const decksQuery = useQuery({
-    queryKey: ['lecturer', 'flashcard-decks', currentTenant?.schoolId],
-    queryFn: () => FlashcardApi.getDecks({ limit: 50 }),
+    queryKey: ['lecturer', 'flashcard-decks', currentTenant?.schoolId, currentTenant?.userId, page],
+    queryFn: () => FlashcardApi.getDecks({ page, limit: 20 }),
   });
 
   const subjectsQuery = useQuery({
@@ -35,52 +37,33 @@ export default function LecturerFlashcardManageScreen() {
     queryFn: () => SubjectApi.list({ limit: 100 }),
   });
 
-  if (decksQuery.isLoading) return <LoadingView />;
-
-  const decks: Array<Record<string, unknown>> =
+  const decks: Record<string, unknown>[] =
     decksQuery.data?.data?.decks || decksQuery.data?.data || [];
-  const subjects: Array<Record<string, unknown>> =
+  const subjects: Record<string, unknown>[] =
     subjectsQuery.data?.data?.subjects || subjectsQuery.data?.data || [];
 
-  const handleCreateDeck = async () => {
-    const sid = subjectId || String(subjects[0]?.id || '');
-    if (!title.trim() || !sid) {
-      Alert.alert(t.common.errorGeneric, 'Nhập tiêu đề và chọn môn học.');
-      return;
-    }
-    setSaving(true);
-    try {
-      await FlashcardApi.createDeck({
+  const sid = subjectId || String(subjects[0]?.id || '');
+  const create = useMutation({
+    mutationFn: () => FlashcardApi.createDeck({
         title: title.trim(),
         description: description.trim(),
         subject_id: sid,
         is_public: false,
-      });
+    }),
+    onSuccess: (result) => {
       setTitle('');
       setDescription('');
-      await queryClient.invalidateQueries({ queryKey: ['lecturer', 'flashcard-decks'] });
-    } catch (err) {
-      Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handlePublish = async (deckId: string) => {
-    try {
-      await FlashcardApi.publishDeck(deckId);
-      await queryClient.invalidateQueries({ queryKey: ['lecturer', 'flashcard-decks'] });
-    } catch (err) {
-      Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
-    }
-  };
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: ['lecturer', 'flashcard-decks'] });
+      if (result.data?.id) openDeck(result.data.id);
+    },
+  });
 
   return (
-    <ScreenContainer refreshing={decksQuery.isRefetching} onRefresh={() => decksQuery.refetch()}>
-      <AppHeader title={t.lecturer.manageFlashcards} showBack />
-
+    <WorkspaceScreen title={t.lecturer.manageFlashcards} query={decksQuery}>
       <Card>
-        <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>Create Deck</Text>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{copy('Tạo bộ thẻ', 'Create deck')}</Text>
+        {subjectsQuery.isError ? <ApiErrorView error={subjectsQuery.error} onRetry={() => void subjectsQuery.refetch()} /> : null}
         {subjects.length > 0 ? (
           <ChipBar
             selectedKey={subjectId || String(subjects[0]?.id || '')}
@@ -88,13 +71,15 @@ export default function LecturerFlashcardManageScreen() {
             items={subjects.map((s) => ({ key: String(s.id), label: String(s.code || s.name) }))}
           />
         ) : null}
-        <InputField label="Title" value={title} onChangeText={setTitle} />
-        <InputField label="Description" value={description} onChangeText={setDescription} />
+        <InputField label={copy('Tên bộ thẻ', 'Deck title')} value={title} onChangeText={setTitle} maxLength={255} />
+        <InputField label={copy('Mô tả', 'Description')} value={description} onChangeText={setDescription} maxLength={2000} multiline />
+        <MutationError error={create.error} />
         <Button
           label={t.common.create}
           icon={<Plus size={16} color="#FFFFFF" />}
-          loading={saving}
-          onPress={handleCreateDeck}
+          loading={create.isPending}
+          disabled={!title.trim() || !sid}
+          onPress={() => create.mutate()}
         />
       </Card>
 
@@ -111,26 +96,22 @@ export default function LecturerFlashcardManageScreen() {
                     {String(d.title || '')}
                   </Text>
                   <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                    {String(d.card_count ?? d.cards_count ?? 0)} cards
+                    {copy(`${String(d.card_count ?? d.cards_count ?? 0)} thẻ`, `${String(d.card_count ?? d.cards_count ?? 0)} cards`)}
                   </Text>
                 </View>
                 <Badge
-                  label={d.is_public ? 'Published' : 'Draft'}
+                  label={d.is_public ? copy('Đã công bố', 'Published') : copy('Bản nháp', 'Draft')}
                   tone={d.is_public ? 'success' : 'warning'}
                 />
               </View>
-              {!d.is_public ? (
-                <Button
-                  label="Publish Deck"
-                  variant="secondary"
-                  icon={<Globe size={16} color={colors.primaryDark} />}
-                  onPress={() => handlePublish(String(d.id))}
-                />
-              ) : null}
+              <Button label={d.created_by === currentTenant?.userId
+                ? copy('Quản lý bộ thẻ', 'Manage deck') : copy('Xem bộ thẻ', 'View deck')}
+                variant="secondary" onPress={() => openDeck(String(d.id))} />
             </Card>
           ))}
         </View>
       )}
-    </ScreenContainer>
+      <PageNavigator page={page} count={decksQuery.data?.pagination?.totalPages ?? 1} onChange={setPage} />
+    </WorkspaceScreen>
   );
 }

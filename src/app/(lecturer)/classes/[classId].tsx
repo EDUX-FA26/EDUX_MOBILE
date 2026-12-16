@@ -24,6 +24,7 @@ export default function LecturerClassDetailScreen() {
   const { language, t } = useLanguage();
   const vi = language === 'vi';
   const exportGrades = useMutation({ mutationFn: () => shareExcelReport(`Gradebook_${classId}.xlsx`, () => GradingApi.exportGradebook(classId)) });
+  const exportMembers = useMutation({ mutationFn: () => shareExcelReport(`Class_${classId}_Members.xlsx`, () => ClassApi.exportClassMembers(classId)) });
   const [tab, setTab] = useState<'assignments' | 'gradebook' | 'students' | 'topics'>('assignments');
 
   const classQuery = useQuery({
@@ -189,20 +190,27 @@ export default function LecturerClassDetailScreen() {
 
       {tab === 'topics' && subjectId ? <TopicPanel subjectId={subjectId} lecturer /> : null}
 
+      {tab === 'students' && membersQuery.isSuccess && members.length ? <Button
+        label={vi ? 'Xuất danh sách sinh viên' : 'Export student list'}
+        variant="secondary" loading={exportMembers.isPending} onPress={() => exportMembers.mutate()}
+      /> : null}
+      {tab === 'students' && exportMembers.isError ? <ErrorView message={extractApiErrorMessage(exportMembers.error)}
+        onRetry={() => exportMembers.mutate()} /> : null}
       {tab === 'students' ? (
-        membersQuery.isLoading ? (
+        membersQuery.isError ? <ErrorView message={extractApiErrorMessage(membersQuery.error)} onRetry={() => void membersQuery.refetch()} />
+        : membersQuery.isLoading ? (
           <LoadingView />
         ) : members.length === 0 ? (
           <EmptyView title={t.common.empty} />
         ) : (
           <View style={{ gap: SPACING.sm }}>
             {members.map((m, idx) => (
-              <Card key={String(m.id || m.user_id || idx)}>
+              <Card key={String(m.studentId || m.id || m.user_id || idx)}>
                 <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
-                  {String(m.full_name || m.email || 'Member')}
+                  {String(m.fullName || m.full_name || m.email || (vi ? 'Sinh viên' : 'Student'))}
                 </Text>
                 <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                  {String(m.student_code || m.role || '')} • {String(m.email || '')}
+                  {[m.studentCode ?? m.student_code, m.email].filter(Boolean).join(' · ')}
                 </Text>
               </Card>
             ))}

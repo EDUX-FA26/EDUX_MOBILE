@@ -5,7 +5,10 @@ import { getInMemoryAccessToken, invalidateSession, setActiveSchoolId, setInMemo
 import { SchoolContextService } from '../services/api/auth.service';
 import { PlatformApi, PublicRegistrationApi } from '../services/api/platform.service';
 import { GradingApi } from '../services/api/grading.service';
+import { ClassApi } from '../services/api/studentAcademic.service';
+import { FlashcardApi, FocusApi, ProjectsApi, type FocusActivity } from '../services/api/learning.service';
 import { resolveHomeRouteByRole, isRoleAllowed } from '../utils/navigationGuard';
+import { readFocusPhase } from '../utils/focusClock';
 
 jest.mock('./env', () => ({ env: { API_URL: 'https://backend.example.test/api' } }));
 jest.mock('../services/storage/secureStorage', () => ({
@@ -176,5 +179,55 @@ describe('Mobile API tenant and session boundaries', () => {
     expect(resolveHomeRouteByRole('superadmin')).toBe('/(superadmin)/superadmin');
     expect(isRoleAllowed('manager', ['school_admin'])).toBe(false);
     expect(isRoleAllowed('student', ['superadmin'])).toBe(false);
+  });
+
+  it('loads Excel downloads as binary from their school-scoped endpoints', async () => {
+    const bytes = new Uint8Array([80, 75]);
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: bytes.buffer });
+    await expect(ClassApi.exportClassMembers('class')).resolves.toEqual(bytes);
+    await expect(FlashcardApi.downloadImportTemplate('deck')).resolves.toEqual(bytes);
+    expect(get).toHaveBeenNthCalledWith(1, '/classes/class/members/export', { schoolScoped: true, responseType: 'arraybuffer' });
+    expect(get).toHaveBeenNthCalledWith(2, '/flashcards/decks/deck/import/template', { schoolScoped: true, responseType: 'arraybuffer' });
+  });
+
+  it('sends the lower-case Kanban status and column position to the project endpoint', async () => {
+    const patch = jest.spyOn(api, 'patch').mockResolvedValue({ data: { success: true } });
+    await ProjectsApi.moveTask('project', 'task', 'IN_REVIEW', 2);
+    expect(patch).toHaveBeenCalledWith('/projects/project/tasks/task/move',
+      { status: 'in_review', targetIndex: 2 }, { schoolScoped: true });
+  });
+
+  it('fetches personal Focus history without the active school header', async () => {
+    const body = { success: true, data: { items: [], pagination: { page: 2, limit: 10, total: 13, totalPages: 2 } } };
+    const adapter = jest.fn<AxiosAdapter>(async config => ({ ...success(config), data: body }));
+    const original = api.defaults.adapter;
+    api.defaults.adapter = adapter;
+    try {
+      await expect(FocusApi.getHistory({ page: 2, limit: 10 })).resolves.toEqual(body);
+      const request = adapter.mock.calls[0][0];
+      expect(request.url).toBe('/focus/sessions/history');
+      expect(request.params).toEqual({ page: 2, limit: 10 });
+      expect(request.headers.has('X-School-Id')).toBe(false);
+    } finally {
+      api.defaults.adapter = original;
+    }
+  });
+});
+
+describe('Focus phase clock', () => {
+  const session: FocusActivity = {
+    id: 'session', timerMode: 'pomodoro', status: 'IN_PROGRESS', phase: 'SHORT_BREAK',
+    phaseElapsedMs: 295_000, phaseRemainingMs: 5_000, focusSeconds: 1500,
+    startedAt: '2026-12-16T00:00:00Z', endedAt: null, note: '',
+  };
+
+  it('counts down the returned break phase and requests a refresh at the boundary', () => {
+    expect(readFocusPhase(session, 10_000, 13_400)).toEqual({ seconds: 2, waitingForNextPhase: false });
+    expect(readFocusPhase(session, 10_000, 17_000)).toEqual({ seconds: 0, waitingForNextPhase: true });
+  });
+
+  it('keeps a paused phase fixed and counts only time since the last stopwatch snapshot', () => {
+    expect(readFocusPhase({ ...session, status: 'PAUSED' }, 10_000, 17_000).seconds).toBe(5);
+    expect(readFocusPhase({ ...session, timerMode: 'stopwatch' }, 10_000, 17_000).seconds).toBe(302);
   });
 });

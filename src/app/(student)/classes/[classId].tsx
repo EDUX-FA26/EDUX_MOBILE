@@ -183,21 +183,21 @@ export default function StudentClassDetailScreen() {
       ) : null}
 
       {tab === 'members' ? (
-        membersQuery.isLoading ? (
+        membersQuery.isError ? <ErrorView message={extractApiErrorMessage(membersQuery.error)} onRetry={() => void membersQuery.refetch()} /> : membersQuery.isLoading ? (
           <LoadingView />
         ) : members.length === 0 ? (
           <EmptyView title={t.common.empty} />
         ) : (
           <View style={{ gap: SPACING.sm }}>
             {members.map((m: Record<string, unknown>, idx: number) => (
-              <Card key={String(m.id || m.user_id || idx)}>
+              <Card key={String(m.studentId || m.id || m.user_id || idx)}>
                 <View style={styles.row}>
                   <Users size={18} color={colors.info} />
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
-                      {String(m.full_name || m.username || m.email || 'Member')}
+                      {String(m.fullName || m.full_name || m.username || m.email || 'Member')}
                     </Text>
-                    <Text style={{ fontSize: 12, color: colors.textMuted }}>{String(m.email || '')}</Text>
+                    <Text style={{ fontSize: 12, color: colors.textMuted }}>{[m.studentCode ?? m.student_code, m.email].filter(Boolean).join(' · ')}</Text>
                   </View>
                   <Badge label={String(m.role || 'student')} tone="neutral" />
                 </View>

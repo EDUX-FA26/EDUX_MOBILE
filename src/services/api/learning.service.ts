@@ -107,6 +107,14 @@ export const FlashcardApi = {
     return data;
   },
 
+  async downloadImportTemplate(deckId: string) {
+    const { data } = await api.get<ArrayBuffer>(`/flashcards/decks/${deckId}/import/template`, {
+      schoolScoped: true,
+      responseType: 'arraybuffer',
+    });
+    return new Uint8Array(data);
+  },
+
   async confirmImportCards(deckId: string, payload: Record<string, unknown>) {
     const { data } = await api.post(`/flashcards/decks/${deckId}/import/confirm`, payload, {
       schoolScoped: true,
@@ -273,6 +281,26 @@ export const LearningApi = {
   },
 };
 
+export type FocusTimeframe = 'today' | 'last_7_days' | 'last_30_days' | 'this_semester' | 'all_time';
+
+export type FocusActivity = {
+  id: string;
+  status: 'IN_PROGRESS' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
+  timerMode: 'pomodoro' | 'stopwatch';
+  phase: 'FOCUS' | 'SHORT_BREAK' | 'LONG_BREAK';
+  phaseElapsedMs: number;
+  phaseRemainingMs: number;
+  focusSeconds: number;
+  startedAt: string;
+  endedAt: string | null;
+  note: string;
+};
+type FocusOverview = {
+  metrics: { totalFocusSeconds: number; completedSessions: number; currentStreak: number; longestStreak: number };
+  comparison: { diffPercent: number };
+};
+type FocusPayload<T> = { success: boolean; data: T };
+
 export const FocusApi = {
   // Note: /focus endpoints are NOT schoolScoped in Backend yet.
   async startSession(payload: Record<string, unknown> = {}) {
@@ -280,7 +308,7 @@ export const FocusApi = {
     return data;
   },
   async getCurrentSession() {
-    const { data } = await api.get('/focus/sessions/current');
+    const { data } = await api.get<FocusPayload<FocusActivity | null>>('/focus/sessions/current');
     return data;
   },
   async listSessions(params: Record<string, unknown> = {}) {
@@ -288,7 +316,7 @@ export const FocusApi = {
     return data;
   },
   async getHistory(params: Record<string, unknown> = {}) {
-    const { data } = await api.get('/focus/sessions/history', { params });
+    const { data } = await api.get<FocusPayload<{ items: FocusActivity[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>>('/focus/sessions/history', { params });
     return data;
   },
   async pauseSession(id: string) {
@@ -311,12 +339,28 @@ export const FocusApi = {
     const { data } = await api.patch(`/focus/sessions/${id}`, { status: 'CANCELLED' });
     return data;
   },
-  async getOverview(timeframe = 'last_7_days') {
-    const { data } = await api.get('/focus/stats/overview', { params: { timeframe } });
+  async getOverview(timeframe: FocusTimeframe = 'last_7_days') {
+    const { data } = await api.get<FocusPayload<FocusOverview>>('/focus/stats/overview', { params: { timeframe } });
+    return data;
+  },
+  async getDailyStats(timeframe: FocusTimeframe) {
+    const { data } = await api.get<FocusPayload<{ date: string; focusSeconds: number; sessions: number }[]>>('/focus/stats/daily', { params: { timeframe } });
+    return data;
+  },
+  async getDistribution(timeframe: FocusTimeframe) {
+    const { data } = await api.get<FocusPayload<{ timeSlots: { slot: string; label: string; focusSeconds: number; percentage: number }[] }>>('/focus/stats/distribution', { params: { timeframe } });
+    return data;
+  },
+  async getTodoStats(timeframe: FocusTimeframe, limit = 5) {
+    const { data } = await api.get<FocusPayload<{ topTasks: { id: string; title: string; focusSeconds: number; status: string }[] }>>('/focus/stats/todos', { params: { timeframe, limit } });
+    return data;
+  },
+  async getInsights(timeframe: FocusTimeframe) {
+    const { data } = await api.get<FocusPayload<{ headline: string; highlights: string[]; recommendation: string; isAiGenerated: boolean }>>('/focus/stats/insights', { params: { timeframe }, timeout: AI_TIMEOUT_MS });
     return data;
   },
   async getPreferences() {
-    const { data } = await api.get('/focus/preferences');
+    const { data } = await api.get<FocusPayload<{ preferences: { focusMinutes: number } }>>('/focus/preferences');
     return data;
   },
   async savePreferences(payload: Record<string, unknown>) {
@@ -363,6 +407,47 @@ export const TodoApi = {
   },
 };
 
+export type ProjectTaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done';
+export type ProjectTaskPriority = 'low' | 'medium' | 'high' | 'critical';
+
+export interface ProjectMember {
+  id: string;
+  user_id: string;
+  full_name?: string;
+  role: string;
+  status: string;
+}
+
+export interface ProjectTask {
+  id: string;
+  title: string;
+  description: string | null;
+  priority: ProjectTaskPriority;
+  status: ProjectTaskStatus;
+  due_date: string | null;
+  assignee_id: string | null;
+  assignee_name?: string;
+}
+
+interface ProjectDetails {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  owner_id: string;
+  class_id: string;
+  class_code?: string;
+  members: ProjectMember[];
+}
+
+interface ProjectInvite {
+  invitation_id: string;
+  user_id: string;
+  full_name?: string;
+  email?: string;
+  status: string;
+}
+
 export const ProjectsApi = {
   async getMyProjects() {
     const { data } = await api.get('/projects/my', { schoolScoped: true });
@@ -373,7 +458,7 @@ export const ProjectsApi = {
     return data;
   },
   async getProject(projectId: string) {
-    const { data } = await api.get(`/projects/${projectId}`, { schoolScoped: true });
+    const { data } = await api.get<{ data: ProjectDetails }>(`/projects/${projectId}`, { schoolScoped: true });
     return data;
   },
   async createProject(payload: Record<string, unknown>) {
@@ -397,21 +482,33 @@ export const ProjectsApi = {
     return data;
   },
   async getTasks(projectId: string) {
-    const { data } = await api.get(`/projects/${projectId}/tasks`, { schoolScoped: true });
+    const { data } = await api.get<{ data: ProjectTask[] }>(`/projects/${projectId}/tasks`, { schoolScoped: true });
+    return data;
+  },
+  async getProjectInvitations(projectId: string) {
+    const { data } = await api.get<{ data: ProjectInvite[] }>(`/projects/${projectId}/invitations`, { schoolScoped: true });
     return data;
   },
   async createTask(projectId: string, payload: Record<string, unknown>) {
     const { data } = await api.post(`/projects/${projectId}/tasks`, payload, { schoolScoped: true });
     return data;
   },
+  async updateTask(projectId: string, taskId: string, payload: { title: string; description: string; priority: ProjectTaskPriority; dueDate: string | null }) {
+    const { data } = await api.patch(`/projects/${projectId}/tasks/${taskId}`, payload, { schoolScoped: true });
+    return data;
+  },
+  async assignTask(projectId: string, taskId: string, assigneeId: string | null) {
+    const { data } = await api.patch(`/projects/${projectId}/tasks/${taskId}/assignee`, { assigneeId }, { schoolScoped: true });
+    return data;
+  },
   async updateTaskStatus(projectId: string, taskId: string, status: string) {
-    const { data } = await api.patch(`/projects/${projectId}/tasks/${taskId}/status`, { status }, { schoolScoped: true });
+    const { data } = await api.patch(`/projects/${projectId}/tasks/${taskId}/status`, { status: status.toLowerCase() }, { schoolScoped: true });
     return data;
   },
   async moveTask(projectId: string, taskId: string, status: string, targetIndex: number) {
     const { data } = await api.patch(
       `/projects/${projectId}/tasks/${taskId}/move`,
-      { status, targetIndex },
+      { status: status.toLowerCase(), targetIndex },
       { schoolScoped: true }
     );
     return data;

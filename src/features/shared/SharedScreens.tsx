@@ -373,9 +373,7 @@ export function ProjectTasksScreen() {
     onSuccess:()=>{setTitle('');void list.refetch();}});
   const move=useMutation({mutationFn:({id,status}:{id:string;status:string})=>ProjectsApi.updateTaskStatus(projectId,id,status),
     onSuccess:()=>list.refetch()});
-  const payload=list.data?.data;
-  const tasks:{id:string;title:string;status?:string;description?:string;assignee_id?:string;created_by?:string}[]=
-    Array.isArray(payload)?payload:payload?.tasks??[];
+  const tasks = list.data?.data ?? [];
   const statuses = [
     { key:'todo',label:copy('Cần làm','To do') }, { key:'in_progress',label:copy('Đang làm','In progress') },
     { key:'in_review',label:copy('Đang duyệt','In review') }, { key:'done',label:copy('Hoàn thành','Done') },
@@ -390,8 +388,8 @@ export function ProjectTasksScreen() {
     </ItemCard> : null}
     {statuses.map(status => <React.Fragment key={status.key}>
       <SectionTitle title={status.label} />
-      <ItemList records={tasks.filter(task => task.status === status.key)} render={task=><ItemCard key={task.id} title={task.title} detail={task.description}>
-        {writable && (owner || userId === task.assignee_id || userId === task.created_by) && !move.isPending ?
+      <ItemList records={tasks.filter(task => task.status === status.key)} render={task=><ItemCard key={task.id} title={task.title} detail={task.description ?? undefined}>
+        {writable && (owner || userId === task.assignee_id) && !move.isPending ?
           <ChipBar items={statuses} selectedKey={status.key} onSelect={key=>{
             if (key !== status.key) move.mutate({ id:task.id,status:key });
           }} /> : null}
