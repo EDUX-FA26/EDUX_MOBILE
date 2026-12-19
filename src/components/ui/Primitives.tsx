@@ -12,9 +12,6 @@ import {
 } from 'react-native';
 import Animated, {
   FadeInDown,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
 } from 'react-native-reanimated';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { useAppTheme } from '../../theme/ThemeProvider';
@@ -45,11 +42,12 @@ export function Card({
   style?: ViewStyle;
   highlighted?: boolean;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, studentUI } = useAppTheme();
   return (
     <View
       style={[
         styles.card,
+        studentUI && { borderRadius: 20, gap: 12, shadowColor: '#14284D', shadowOffset: { width: 0, height: 3 }, shadowRadius: 9, shadowOpacity: 0.05, elevation: 1 },
         {
           backgroundColor: highlighted ? colors.primarySoft : colors.card,
           borderColor: highlighted ? colors.primaryBorder : colors.border,
@@ -106,7 +104,7 @@ export function Button({
   icon?: React.ReactNode;
   style?: ViewStyle;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, studentUI } = useAppTheme();
   const isDisabled = disabled || loading;
 
   const variantStyles: Record<ButtonVariant, { bg: string; fg: string; border?: string }> = {
@@ -127,6 +125,7 @@ export function Button({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.button,
+        studentUI && { paddingVertical: 11, borderRadius: 14 },
         {
           backgroundColor: vs.bg,
           borderColor: vs.border || 'transparent',
@@ -141,7 +140,7 @@ export function Button({
       ) : (
         <View style={styles.btnContent}>
           {icon}
-          <Text style={[styles.btnLabel, { color: vs.fg }]} numberOfLines={multilineLabel ? undefined : 1}>
+          <Text style={[styles.btnLabel, { color: vs.fg }]} numberOfLines={multilineLabel || studentUI ? undefined : 1}>
             {label}
           </Text>
         </View>
@@ -154,31 +153,38 @@ export function InputField({
   label,
   error,
   rightElement,
+  inputRef,
   style,
   ...props
 }: TextInputProps & {
   label?: string;
   error?: string;
   rightElement?: React.ReactNode;
+  inputRef?: React.ComponentPropsWithRef<typeof TextInput>['ref'];
 }) {
-  const { colors } = useAppTheme();
+  const { colors, studentUI } = useAppTheme();
+  const [focused, setFocused] = React.useState(false);
   return (
     <View style={styles.fieldGroup}>
       {label ? <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{label}</Text> : null}
       <View
         style={[
           styles.inputWrap,
+          studentUI && { minHeight: 50, borderRadius: 14 },
           {
             backgroundColor: colors.surface,
-            borderColor: error ? colors.error : colors.border,
+            borderColor: error ? colors.error : studentUI && focused ? colors.primary : colors.border,
           },
         ]}
       >
         <TextInput
+          ref={inputRef}
           accessibilityLabel={label ?? props.placeholder}
           placeholderTextColor={colors.textMuted}
           style={[styles.input, { color: colors.text }, style]}
           {...props}
+          onFocus={e => { if (studentUI) setFocused(true); props.onFocus?.(e); }}
+          onBlur={e => { if (studentUI) setFocused(false); props.onBlur?.(e); }}
         />
         {rightElement}
       </View>
@@ -196,13 +202,13 @@ export function SectionTitle({
   actionLabel?: string;
   onAction?: () => void;
 }) {
-  const { colors } = useAppTheme();
+  const { colors, studentUI } = useAppTheme();
   return (
     <View style={styles.sectionHeader}>
-      <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.sectionTitle, studentUI && { flexShrink: 1, fontSize: 18 }, { color: colors.text }]}>{title}</Text>
       {actionLabel && onAction ? (
         <Pressable onPress={onAction} hitSlop={8}>
-          <Text style={[styles.sectionAction, { color: colors.primary }]}>{actionLabel}</Text>
+          <Text style={[styles.sectionAction, { color: studentUI ? colors.primaryDark : colors.primary }]}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>

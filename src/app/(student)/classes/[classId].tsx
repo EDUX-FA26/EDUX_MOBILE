@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, FileText, FolderOpen, Users } from 'lucide-react-native';
@@ -7,7 +7,8 @@ import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
 import { Badge, Button, Card, ChipBar } from '../../../components/ui/Primitives';
 import { EmptyView, ErrorView, LoadingView } from '../../../components/ui/StateViews';
-import { AssignmentApi, ClassApi } from '../../../services/api/studentAcademic.service';
+import { downloadAndShareFile } from '../../../utils/fileHelper';
+import { AssignmentApi, ClassApi, MaterialApi } from '../../../services/api/studentAcademic.service';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
@@ -18,7 +19,8 @@ export default function StudentClassDetailScreen() {
   const { classId } = useLocalSearchParams<{ classId: string }>();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const vi = language === 'vi';
   const [tab, setTab] = useState<'overview' | 'assignments' | 'slots' | 'members'>('assignments');
 
   const classQuery = useQuery({
@@ -80,7 +82,7 @@ export default function StudentClassDetailScreen() {
 
       <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
         <Button
-          label={t.common.viewAll + ' Materials'}
+          label={vi ? 'Tài liệu' : 'Materials'}
           variant="secondary"
           style={{ flex: 1 }}
           icon={<FolderOpen size={16} color={colors.primaryDark} />}
@@ -98,10 +100,10 @@ export default function StudentClassDetailScreen() {
         selectedKey={tab}
         onSelect={(k) => setTab(k as typeof tab)}
         items={[
-          { key: 'assignments', label: `Assignments (${assignments.length})` },
-          { key: 'overview', label: 'Overview' },
-          { key: 'slots', label: 'Slots' },
-          { key: 'members', label: 'Members' },
+          { key: 'assignments', label:  `${vi ? 'Bài tập' : 'Assignments'} (${assignments.length})` },
+          { key: 'overview', label: vi ? 'Tổng quan' : 'Overview' },
+          { key: 'slots', label: vi ? 'Lịch học' : 'Sessions' },
+          { key: 'members', label: vi ? 'Thành viên' : 'Members' },
         ]}
       />
 
@@ -111,19 +113,19 @@ export default function StudentClassDetailScreen() {
             {String(cls.class_code || '')} — {String(cls.subject_name || cls.subject?.name || '')}
           </Text>
           <Text style={{ fontSize: 13, color: colors.textSecondary }}>
-            Lecturer: {String(cls.lecturer_name || cls.lecturer?.full_name || 'N/A')}
+            {vi ? 'Giảng viên' : 'Lecturer'} · {String(cls.lecturer_name || cls.lecturer?.full_name || 'N/A')}
           </Text>
           <Text style={{ fontSize: 13, color: colors.textSecondary }}>
-            Semester: {String(cls.semester_name || cls.semester?.name || 'N/A')}
+            {vi ? 'Học kỳ' : 'Semester'} · {String(cls.semester_name || cls.semester?.name || 'N/A')}
           </Text>
           {cls.schedule_text ? (
-            <Text style={{ fontSize: 13, color: colors.textMuted }}>Schedule: {String(cls.schedule_text)}</Text>
+            <Text style={{ fontSize: 13, color: colors.textMuted }}>{vi ? 'Lịch học' : 'Schedule'} · {String(cls.schedule_text)}</Text>
           ) : null}
         </Card>
       ) : null}
 
       {tab === 'assignments' ? (
-        assignments.length === 0 ? (
+        assignQuery.isError ? <ErrorView message={extractApiErrorMessage(assignQuery.error)} onRetry={() => void assignQuery.refetch()} /> : assignQuery.isLoading ? <LoadingView /> : assignments.length === 0 ? (
           <EmptyView title={t.common.empty} />
         ) : (
           <View style={{ gap: SPACING.sm }}>
@@ -138,7 +140,7 @@ export default function StudentClassDetailScreen() {
                       </Text>
                       {a.deadline ? (
                         <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                          Due: {new Date(String(a.deadline)).toLocaleString()}
+                          {vi ? 'Hạn nộp' : 'Due'} · {new Date(String(a.deadline)).toLocaleString(vi ? 'vi-VN' : 'en-US')}
                         </Text>
                       ) : null}
                     </View>
@@ -152,7 +154,7 @@ export default function StudentClassDetailScreen() {
       ) : null}
 
       {tab === 'slots' ? (
-        slotsQuery.isLoading ? (
+        slotsQuery.isError ? <ErrorView message={extractApiErrorMessage(slotsQuery.error)} onRetry={() => void slotsQuery.refetch()} /> : slotsQuery.isLoading ? (
           <LoadingView />
         ) : slots.length === 0 ? (
           <EmptyView title={t.common.empty} />
@@ -164,16 +166,29 @@ export default function StudentClassDetailScreen() {
                   <Calendar size={18} color={colors.primary} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
-                      Slot {String(s.slot_number ?? idx + 1)}: {String(s.title || 'Session')}
+                      {vi ? 'Buổi' : 'Session'} {String(s.slot_number ?? idx + 1)} {String(s.title || '')}
                     </Text>
                     {s.date ? (
                       <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                        {String(s.date)} {s.time ? `• ${String(s.time)}` : ''}
+                        {new Date(String(s.date)).toLocaleDateString(vi ? 'vi-VN' : 'en-US')} {s.time ? `• ${String(s.time)}` : ''}
                       </Text>
                     ) : null}
                     {s.content ? (
                       <Text style={{ fontSize: 12, color: colors.textSecondary }}>{String(s.content)}</Text>
                     ) : null}
+                    {Array.isArray(s.assignments) && s.assignments.filter(a => a.id && a.publish_status !== 'draft').map(a =>
+                      <Button key={'assignment-' + a.id} variant="secondary" multilineLabel label={a.title}
+                        onPress={() => router.push(('/(student)/assignments/' + a.id) as never)} />)}
+                    {Array.isArray(s.materials) && s.materials.filter(m => m.id).map(m =>
+                      <Button key={'material-' + m.id} variant="secondary" multilineLabel label={t.common.download + ' · ' + (m.title || m.file_name)}
+                        onPress={async () => {
+                          try {
+                            const response = await MaterialApi.getMaterialDownloadUrl(m.id);
+                            const url = response.data?.url ?? response.download_url ?? response.url;
+                            if (!url) throw new Error(t.common.errorGeneric);
+                            await downloadAndShareFile({ url, fileName: m.file_name || m.title || 'material' });
+                          } catch (error) { Alert.alert('EDUX', extractApiErrorMessage(error)); }
+                        }} />)}
                   </View>
                 </View>
               </Card>

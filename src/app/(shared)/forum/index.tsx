@@ -1,3 +1,4 @@
+import { forumPosts } from '../../../utils/identifiedRows';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -22,13 +23,12 @@ export default function ForumFeedScreen() {
 
   const query = useQuery({
     queryKey: ['forum', 'posts', currentTenant?.schoolId, search],
-    queryFn: () => ForumApi.listPosts(search.trim() ? { search: search.trim() } : {}),
+    queryFn: () => ForumApi.listPosts(search.trim() ? { q: search.trim() } : {}),
   });
 
   if (query.isLoading) return <LoadingView />;
 
-  const posts: Array<Record<string, unknown>> =
-    query.data?.data?.posts || query.data?.data || [];
+  const posts = forumPosts(query.data?.data);
 
   return (
     <ScreenContainer refreshing={query.isRefetching} onRefresh={() => query.refetch()}>
@@ -49,7 +49,7 @@ export default function ForumFeedScreen() {
         <ErrorView message={extractApiErrorMessage(query.error)} onRetry={() => query.refetch()} />
       ) : null}
 
-      {posts.length === 0 ? (
+      {query.isError && !posts.length ? null : posts.length === 0 ? (
         <EmptyView title={t.common.empty} />
       ) : (
         <View style={{ gap: SPACING.sm }}>
@@ -69,13 +69,13 @@ export default function ForumFeedScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                     <Heart size={14} color={colors.error} />
                     <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                      {String(p.likes_count ?? p.likeCount ?? 0)}
+                      {String(p.like_count ?? p.likes_count ?? p.likeCount ?? 0)}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                     <MessageCircle size={14} color={colors.info} />
                     <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                      {String(p.comments_count ?? p.commentCount ?? 0)}
+                      {String(p.comment_count ?? p.comments_count ?? p.commentCount ?? 0)}
                     </Text>
                   </View>
                 </View>

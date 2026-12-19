@@ -17,7 +17,7 @@ import { SPACING } from '../../../theme/tokens';
 export default function StudentFlashcardsListScreen() {
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [search, setSearch] = useState('');
 
   const query = useQuery({
@@ -63,10 +63,10 @@ export default function StudentFlashcardsListScreen() {
                   <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
                     {String(item.title || 'Deck')}
                   </Text>
-                  <Text style={{ fontSize: 12, color: colors.textMuted }} numberOfLines={1}>
+                  <Text style={{ fontSize: 12, color: colors.textMuted }}>
                     {String(item.subject_name || item.description || '')}
                   </Text>
-                  <Badge label={`${String(item.card_count ?? item.cards_count ?? 0)} cards`} tone="ai" />
+                  <Badge label={`${String(item.card_count ?? item.cards_count ?? 0)} ${language === 'vi' ? 'thẻ' : 'cards'}`} tone="ai" />
                 </View>
                 <ChevronRight size={18} color={colors.textMuted} />
               </View>

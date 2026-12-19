@@ -6,9 +6,11 @@ import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
 import { Badge, Button, Card, InputField } from '../../../components/ui/Primitives';
 import { EmptyView, LoadingView } from '../../../components/ui/StateViews';
+import { StudentActions } from '../../../services/api/studentActions';
 import { TodoApi } from '../../../services/api/learning.service';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
+import { ApiErrorView } from '../../../components/ui/WorkspaceScreen';
 import { useLanguage } from '../../../locales';
 import { extractApiErrorMessage } from '../../../config/api';
 import { SPACING } from '../../../theme/tokens';
@@ -17,8 +19,9 @@ export default function StudentSmartTodoScreen() {
   const queryClient = useQueryClient();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
 
+  const [editing, setEditing] = useState('');
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -27,6 +30,10 @@ export default function StudentSmartTodoScreen() {
     queryFn: () => TodoApi.list({ limit: 50 }),
   });
 
+  const stats = useQuery({
+    queryKey: ['todos', 'stats', currentTenant?.schoolId],
+    queryFn: TodoApi.getStats,
+  });
   const suggestionsQuery = useQuery({
     queryKey: ['todos', 'suggestions', currentTenant?.schoolId],
     queryFn: () => TodoApi.getStudyPlanSuggestions(),
@@ -35,15 +42,17 @@ export default function StudentSmartTodoScreen() {
   if (todosQuery.isLoading) return <LoadingView />;
 
   const todos: Array<Record<string, unknown>> =
-    todosQuery.data?.data?.items || todosQuery.data?.data || [];
+    Array.isArray(todosQuery.data?.data?.items) ? todosQuery.data.data.items : [];
   const suggestions: Array<Record<string, unknown>> =
-    suggestionsQuery.data?.data || [];
+    Array.isArray(suggestionsQuery.data?.data) ? suggestionsQuery.data.data.filter((s: { planDayId?: string; todoId?: string }) => s.planDayId && !s.todoId) : [];
 
   const handleCreate = async () => {
     if (!title.trim()) return;
     setSaving(true);
     try {
-      await TodoApi.create({ title: title.trim(), priority: 'MEDIUM' });
+      if (editing) await TodoApi.update(editing, { title: title.trim() });
+      else await TodoApi.create({ title: title.trim(), priority: 'MEDIUM' });
+      setEditing('');
       setTitle('');
       await queryClient.invalidateQueries({ queryKey: ['todos'] });
     } catch (err) {
@@ -82,22 +91,31 @@ export default function StudentSmartTodoScreen() {
   };
 
   return (
-    <ScreenContainer refreshing={todosQuery.isRefetching} onRefresh={() => todosQuery.refetch()}>
+    <ScreenContainer refreshing={todosQuery.isRefetching} onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['todos'] })}>
       <AppHeader title={t.student.smartTodo} showBack />
 
+      {todosQuery.isError ? <ApiErrorView error={todosQuery.error} onRetry={() => void todosQuery.refetch()} /> : null}
+      {suggestionsQuery.isError ? <ApiErrorView error={suggestionsQuery.error} onRetry={() => void suggestionsQuery.refetch()} /> : null}
+      {stats.data?.data?.byStatus ? <Card>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>
+          {language === 'vi' ? 'Đã hoàn thành' : 'Completed'} {stats.data.data.byStatus.COMPLETED}/{stats.data.data.total}
+          {' · '}{language === 'vi' ? 'Quá hạn' : 'Overdue'} {stats.data.data.overdue}
+        </Text>
+      </Card> : null}
       <Card>
         <InputField
-          label="New Task"
+          label={language === 'vi' ? 'Công việc' : 'Task'}
           placeholder="Ôn tập chương 3..."
           value={title}
           onChangeText={setTitle}
         />
         <Button
-          label={t.common.create}
+          label={editing ? (language === 'vi' ? 'Lưu' : 'Save') : t.common.create}
           icon={<Plus size={16} color="#FFFFFF" />}
           loading={saving}
           onPress={handleCreate}
         />
+        {editing ? <Button variant="secondary" label={language === 'vi' ? 'Hủy' : 'Cancel'} onPress={() => { setEditing(''); setTitle(''); }} /> : null}
       </Card>
 
       {Array.isArray(suggestions) && suggestions.length > 0 ? (
@@ -111,7 +129,7 @@ export default function StudentSmartTodoScreen() {
           {suggestions.slice(0, 3).map((s, idx) => (
             <Button
               key={String(s.planDayId || s.id || idx)}
-              label={`+ ${String(s.title || s.topic_name || 'Study Day')}`}
+              label={`+ ${String(s.title || (s.topic as { name?: string })?.name || s.topic_name || 'Study Day')}`}
               variant="secondary"
               onPress={() => handleImportSuggestion(String(s.planDayId || s.id))}
             />
@@ -119,7 +137,7 @@ export default function StudentSmartTodoScreen() {
         </Card>
       ) : null}
 
-      {todos.length === 0 ? (
+      {todosQuery.isError ? null : todos.length === 0 ? (
         <EmptyView title={t.common.empty} />
       ) : (
         <View style={{ gap: SPACING.sm }}>
@@ -148,6 +166,15 @@ export default function StudentSmartTodoScreen() {
                     <Trash2 size={18} color={colors.error} />
                   </Pressable>
                 </View>
+                <Button disabled={saving} variant="secondary" label={language === 'vi' ? 'Sửa tên' : 'Rename'} onPress={async () => {
+                  setSaving(true);
+                  try {
+                    const todo = await StudentActions.getTodo(String(item.id));
+                    setEditing(todo.id);
+                    setTitle(todo.title);
+                  } catch (err) { Alert.alert('EDUX', extractApiErrorMessage(err)); }
+                  finally { setSaving(false); }
+                }} />
               </Card>
             );
           })}

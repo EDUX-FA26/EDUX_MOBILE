@@ -1,7 +1,8 @@
+import { useCopy } from '../../../components/ui/WorkspaceScreen';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { BookOpen, ClipboardCheck } from 'lucide-react-native';
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../components/ui/AppHeader';
@@ -17,7 +18,12 @@ export default function StudentFlashcardDeckDetailScreen() {
   const { deckId } = useLocalSearchParams<{ deckId: string }>();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
+  const copy = useCopy();
 
+  const start = useMutation({
+    mutationFn: () => FlashcardApi.createTest(deckId),
+    onSuccess: res => router.push(('/(student)/flashcards/test/' + res.data.test_id) as never),
+  });
   const deckQuery = useQuery({
     queryKey: ['flashcards', 'deck', currentTenant?.schoolId, deckId],
     queryFn: () => FlashcardApi.getDeckById(deckId),
@@ -44,6 +50,7 @@ export default function StudentFlashcardDeckDetailScreen() {
         statsQuery.refetch();
       }}
     >
+      {start.isError ? <ErrorView message={extractApiErrorMessage(start.error)} onRetry={() => start.mutate()} /> : null}
       <AppHeader title={String(deck.title || 'Flashcard Deck')} showBack />
 
       {deckQuery.isError ? (
@@ -59,24 +66,24 @@ export default function StudentFlashcardDeckDetailScreen() {
         ) : null}
         <View style={{ flexDirection: 'row', gap: SPACING.sm, marginTop: 4 }}>
           <Button
-            label="Study (SRS)"
+            label={copy('Ôn thẻ', 'Study (SRS)')}
             style={{ flex: 1 }}
             icon={<BookOpen size={16} color="#FFFFFF" />}
             onPress={() => router.push(`/(student)/flashcards/study/${deckId}` as never)}
           />
           <Button
-            label="Take Test"
+            label={copy('Kiểm tra', 'Take Test')}
             variant="secondary"
             style={{ flex: 1 }}
             icon={<ClipboardCheck size={16} color={colors.primaryDark} />}
-            onPress={() => router.push(`/(student)/flashcards/test/${deckId}` as never)}
+            disabled={!deckQuery.isSuccess} loading={start.isPending} onPress={() => start.mutate()}
           />
         </View>
       </Card>
 
       <View style={{ flexDirection: 'row', gap: SPACING.md }}>
-        <StatTile label="Total Cards" value={stats.total ?? cards.length} />
-        <StatTile label="Mastered" value={stats.mastered ?? stats.reviewed ?? 0} accent={colors.success} />
+        <StatTile label={copy('Tổng số thẻ', 'Total Cards')} value={stats.total_cards ?? stats.total ?? cards.length} />
+        <StatTile label={copy('Đã ôn', 'Reviewed')} value={stats.reviewed_cards ?? stats.mastered ?? stats.reviewed ?? 0} accent={colors.success} />
       </View>
     </ScreenContainer>
   );

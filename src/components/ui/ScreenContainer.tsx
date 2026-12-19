@@ -32,9 +32,11 @@ export function ScreenContainer({
   keyboardAvoiding = true,
   edges = ['top', 'left', 'right'],
 }: ScreenContainerProps) {
-  const { colors } = useAppTheme();
+  const { colors, studentUI } = useAppTheme();
   const inPortal = usePortalChrome();
-  const adaptableContent = inPortal && styles.portalContent;
+  const adaptableContent = inPortal && [styles.portalContent, studentUI && {
+    maxWidth: 1040, paddingBottom: scroll ? 32 : 8, gap: scroll ? 16 : 8,
+  }];
 
   const inner = scroll ? (
     <ScrollView
@@ -60,7 +62,7 @@ export function ScreenContainer({
   );
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: inPortal && colors.mode === 'light' ? '#fbf7f3' : colors.background }]}
+    <SafeAreaView style={[styles.flex, { backgroundColor: inPortal && !studentUI && colors.mode === 'light' ? '#fbf7f3' : colors.background }]}
       edges={inPortal ? [] : edges}>
       {keyboardAvoiding ? (
         <KeyboardAvoidingView

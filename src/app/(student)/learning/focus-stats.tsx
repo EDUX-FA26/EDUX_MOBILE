@@ -1,3 +1,4 @@
+import api from '../../../config/api';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,15 +20,47 @@ export default function FocusStatsScreen() {
   const [tab, setTab] = useState('overview');
   const tabs = [
     { key: 'overview', label: copy('Tổng quan', 'Overview') },
+    { key: 'weekly', label: copy('Theo tuần', 'Weekly') },
     { key: 'history', label: copy('Lịch sử', 'History') },
     { key: 'settings', label: copy('Cài đặt', 'Settings') },
   ];
   return <WorkspaceScreen title={copy('Thống kê tập trung', 'Focus statistics')}
     toolbar={<ChipBar items={tabs} selectedKey={tab} onSelect={setTab} />}>
     {tab === 'overview' ? <FocusOverview userId={userId} /> : null}
+    {tab === 'weekly' ? <Weekly userId={userId} /> : null}
     {tab === 'history' ? <FocusHistory userId={userId} /> : null}
     {tab === 'settings' ? <FocusSettings userId={userId} /> : null}
   </WorkspaceScreen>;
+}
+
+function Weekly({ userId }: { userId?: string }) {
+  const copy = useCopy();
+  const stats = useQuery({
+    queryKey: ['focus', userId, 'weekly'],
+    queryFn: async () => {
+      const [summary, weeks, days] = await Promise.all([
+        api.get('/focus/stats/summary'),
+        api.get('/focus/stats/weekly', { params: { weeks: 8 } }),
+        api.get('/focus/stats/heatmap', { params: { days: 30 } }),
+      ]);
+      return {
+        total: summary.data.data.total,
+        weeks: weeks.data.data as { weekStart: string; focusSeconds: number }[],
+        days: days.data.data as { date: string; focusSeconds: number }[],
+      };
+    },
+  });
+  if (stats.isError) return <ApiErrorView error={stats.error} onRetry={() => void stats.refetch()} />;
+  if (!stats.data) return <LoadingView />;
+  const { total, weeks, days } = stats.data;
+  return <>
+    <StatTile label={copy('Tổng số phút tập trung', 'Total focus minutes')} value={minutes(total.focusSeconds)} />
+    <ItemCard title={copy('8 tuần gần nhất · phút', 'Last 8 weeks · minutes')}>
+      <SimpleBarChart data={weeks.map(w => ({ label: w.weekStart.slice(5), value: minutes(w.focusSeconds) }))} />
+    </ItemCard>
+    <ItemCard title={copy('Số ngày tập trung trong 30 ngày qua', 'Active days in the last 30 days')}
+      detail={days.filter(d => d.focusSeconds > 0).length + ' / 30'} />
+  </>;
 }
 
 function FocusOverview({ userId }: { userId?: string }) {

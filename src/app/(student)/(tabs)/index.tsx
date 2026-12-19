@@ -9,11 +9,11 @@ import {
   Flame,
   FileText,
   Layers,
-  Sparkles,
+  Compass,
   Timer,
 } from 'lucide-react-native';
 import { ScreenContainer } from '../../../components/ui/ScreenContainer';
-import { AppHeader } from '../../../components/ui/AppHeader';
+import { StudyBanner } from '../../../components/ui/StudyBanner';
 import { Badge, Button, Card, SectionTitle } from '../../../components/ui/Primitives';
 import { EmptyView, LoadingView, StatTile } from '../../../components/ui/StateViews';
 import { DashboardApi } from '../../../services/api/dashboard.service';
@@ -36,20 +36,14 @@ export default function StudentDashboardScreen() {
     queryFn: () => DashboardApi.getDashboard(),
   });
 
-  const notifQuery = useQuery({
-    queryKey: ['dashboard', 'notifications', currentTenant?.schoolId],
-    queryFn: () => DashboardApi.getDashboardNotifications(),
-  });
-
   const studyPlanQuery = useQuery({
     queryKey: ['learning', 'study-plan', currentTenant?.schoolId],
     queryFn: () => LearningApi.getActiveStudyPlan(),
   });
 
-  const isRefreshing = dashQuery.isRefetching || notifQuery.isRefetching || studyPlanQuery.isRefetching;
+  const isRefreshing = dashQuery.isRefetching || studyPlanQuery.isRefetching;
   const handleRefresh = () => {
     dashQuery.refetch();
-    notifQuery.refetch();
     studyPlanQuery.refetch();
   };
 
@@ -62,72 +56,31 @@ export default function StudentDashboardScreen() {
   const recentAssignments = Array.isArray(dashData?.recentAssignments) ? dashData.recentAssignments : [];
   const vi = language === 'vi';
 
-  const unreadCount = Number(notifQuery.data?.data?.unreadCount ?? notifQuery.data?.unreadCount ?? 0);
   const activePlan = studyPlanQuery.data?.data ?? null;
   const planDays = Array.isArray(activePlan?.days) ? activePlan.days : [];
-  const completedDays = planDays.filter((d: { status?: string }) => d.status === 'completed').length;
+  const completedDays = activePlan?.completedDays ?? planDays.filter((d: { isCompleted?: boolean }) => d.isCompleted).length;
 
   return (
     <ScreenContainer refreshing={isRefreshing} onRefresh={handleRefresh}>
-      <AppHeader
-        portalLabel={t.student.portal}
-        title={`${t.student.greeting}, ${String(user?.full_name || user?.username || 'Student')}`}
-        subtitle={currentTenant?.schoolName || t.student.subtitle}
-        showSearch
-        showNotifications
-        unreadCount={unreadCount}
-      />
-
-      {dashQuery.isError ? (
-        <ApiErrorView error={dashQuery.error} onRetry={handleRefresh} />
-      ) : null}
-
-      <Card highlighted>
-        <View style={styles.bannerTop}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Badge label={t.student.studyPlanBanner} tone="primary" />
-            <Text style={[styles.bannerTitle, { color: colors.text }]}>
-              {activePlan?.subject_name
-                ? `${activePlan.subject_name} (${completedDays}/${planDays.length || 7})`
-                : t.student.studyDaysTitle}
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.textMuted }}>
-              {activePlan ? t.student.continueLearning : t.student.generatePlan}
-            </Text>
-          </View>
-          <View
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 16,
-              backgroundColor: colors.card,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Sparkles size={26} color={colors.primary} />
-          </View>
-        </View>
-        {planDays.length > 0 ? (
-          <View style={{ gap: 4 }}>
-            <View style={{ height: 8, borderRadius: 99, backgroundColor: colors.card, overflow: 'hidden' }}>
-              <View
-                style={{
-                  height: 8,
-                  borderRadius: 99,
-                  backgroundColor: colors.primary,
-                  width: `${Math.min(100, Math.round((completedDays / planDays.length) * 100))}%`,
-                }}
-              />
-            </View>
-          </View>
-        ) : null}
-        <Button
-          label={activePlan ? t.student.continueLearning : t.student.generatePlan}
-          onPress={() => router.push('/(student)/learning/study-planner' as never)}
-        />
-      </Card>
-
+      <View style={{ gap: 4 }}>
+        <Text style={{ color: colors.textMuted, fontSize: 13, fontWeight: '600' }}>{t.student.portal}</Text>
+        <Text accessibilityRole="header" style={{ color: colors.text, fontWeight: '800', fontSize: 25, letterSpacing: -0.6 }}>
+          {t.student.greeting}, {user?.full_name || user?.username || (vi ? 'bạn' : 'student')}!
+        </Text>
+      </View>
+      {dashQuery.isError ? <ApiErrorView error={dashQuery.error} onRetry={handleRefresh} /> : null}
+      {studyPlanQuery.isSuccess ? <StudyBanner eyebrow={t.student.studyPlanBanner}
+        title={activePlan?.subjectName || activePlan?.subject_name || t.student.studyDaysTitle}
+        detail={planDays.length
+          ? (vi ? 'Đã hoàn thành ' : 'Completed ') + completedDays + '/' + planDays.length + (vi ? ' ngày' : ' days')
+          : (vi ? 'Chọn môn để tạo lịch ôn tập của bạn.' : 'Choose a subject to plan your review.')}>
+        {planDays.length > 0 ? <View style={{ flexDirection: 'row', gap: 5 }}>
+          {planDays.map((day: { planDayId: string; isCompleted: boolean }, i: number) =>
+            <View key={day.planDayId || i} style={{flex:1,height:6,borderRadius:4,backgroundColor:day.isCompleted ? '#FFAA64' : '#526991'}} />)}
+        </View> : null}
+        <Button icon={<Compass color="#fff" size={18} />} label={activePlan ? t.student.continueLearning : t.student.generatePlan}
+          onPress={() => router.push({ pathname: '/(student)/learning/study-planner', params: activePlan?.subjectId ? {subjectId:activePlan.subjectId} : {} } as never)} />
+      </StudyBanner> : null}
       {studyPlanQuery.isError ? <ApiErrorView error={studyPlanQuery.error} onRetry={() => void studyPlanQuery.refetch()} /> : null}
 
       <View style={styles.statsGrid}>
@@ -171,11 +124,9 @@ export default function StudentDashboardScreen() {
           label={t.student.streak}
           onPress={() => router.push('/(student)/learning/streak' as never)}
         />
+        <QuickShortcut icon={<FileText size={20} color={colors.info} />} bg={colors.infoSoft}
+          label={vi ? 'Bài đã nộp' : 'Submissions'} onPress={() => router.push('/(student)/submissions' as never)} />
       </View>
-
-      <Button variant="secondary" icon={<FileText size={18} color={colors.primary} />}
-        label={language === 'vi' ? 'Bài nộp của tôi' : 'My submissions'}
-        onPress={() => router.push('/(student)/submissions' as never)} />
 
       <SectionTitle
         title={vi ? 'Bài tập trong các lớp' : 'Assignments across your classes'}
@@ -199,10 +150,10 @@ export default function StudentDashboardScreen() {
                 <Card>
                   <View style={styles.assignRow}>
                     <View style={{ flex: 1, gap: 3 }}>
-                      <Text style={[styles.assignTitle, { color: colors.text }]} numberOfLines={1}>
+                      <Text style={[styles.assignTitle, { color: colors.text }]}>
                         {String(item.title || 'Assignment')}
                       </Text>
-                      <Text style={{ fontSize: 12, color: colors.textMuted }} numberOfLines={1}>
+                      <Text style={{ fontSize: 12, color: colors.textMuted }}>
                         {String(item.class_name || item.class_code || item.subject_name || '')}
                       </Text>
                       {item.deadline ? (
@@ -247,7 +198,7 @@ function QuickShortcut({
       style={[styles.shortcut, { backgroundColor: colors.card, borderColor: colors.border }]}
     >
       <View style={[styles.shortcutIcon, { backgroundColor: bg }]}>{icon}</View>
-      <Text style={[styles.shortcutLabel, { color: colors.text }]} numberOfLines={1}>
+      <Text style={[styles.shortcutLabel, { color: colors.text }]}>
         {label}
       </Text>
     </Pressable>
@@ -255,8 +206,6 @@ function QuickShortcut({
 }
 
 const styles = StyleSheet.create({
-  bannerTop: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
-  bannerTitle: { fontSize: 18, fontWeight: '800' },
   statsGrid: { flexDirection: 'row', gap: SPACING.md },
   quickGrid: {
     flexDirection: 'row',
@@ -264,11 +213,13 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   shortcut: {
-    width: '31%',
-    minWidth: 96,
+    flexBasis: '30%',
+    flexGrow: 1,
+    minWidth: 85,
     borderRadius: RADIUS.lg,
     borderWidth: 1,
-    padding: SPACING.md,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
     alignItems: 'center',
     gap: 8,
   },

@@ -54,19 +54,19 @@ export function RoleProfileView({
 
   return (
     <ScreenContainer>
-      <AppHeader title={t.common.profile} portalLabel={effectiveRole?.toUpperCase()} showBack={showBack} />
+      <AppHeader title={t.common.profile} portalLabel={effectiveRole === 'student' ? t.student.portal : effectiveRole?.toUpperCase()} showBack={showBack} />
 
       <Card highlighted>
         <View style={styles.profileRow}>
           <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-            <UserIcon size={24} color="#FFFFFF" />
+            {effectiveRole === 'student' ? <Text style={{fontSize: 22, color: '#fff', fontWeight:'800'}}>{(user?.full_name || user?.username || user?.email || 'S').trim().charAt(0).toUpperCase()}</Text> : <UserIcon size={24} color="#FFFFFF" />}
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[styles.name, { color: colors.text }]}>
               {String(user?.full_name || user?.username || user?.email || 'EDUX User')}
             </Text>
             <Text style={{ fontSize: 13, color: colors.textMuted }}>{String(user?.email || '')}</Text>
-            <Badge label={effectiveRole || 'user'} tone="primary" />
+            <Badge label={effectiveRole === 'student' && language === 'vi' ? 'Sinh viên' : effectiveRole || 'user'} tone="primary" />
           </View>
         </View>
         {currentTenant?.schoolName ? (

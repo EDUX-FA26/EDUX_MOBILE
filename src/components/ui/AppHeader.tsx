@@ -32,7 +32,7 @@ export function AppHeader({
   showSettingsActions = false,
   rightSlot,
 }: AppHeaderProps) {
-  const { colors, isDark, toggleTheme } = useAppTheme();
+  const { colors, isDark, toggleTheme, studentUI } = useAppTheme();
   const { language, toggleLanguage, t } = useLanguage();
   const inPortal = usePortalChrome();
   const goBack = onBack ?? (() => {
@@ -42,7 +42,8 @@ export function AppHeader({
 
   return (
     <View style={[styles.container, inPortal && styles.pageHeading,
-      inPortal && { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }]}>
+      inPortal && { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder },
+      inPortal && studentUI && { backgroundColor: 'transparent', borderWidth: 0, minHeight: 48, padding: 0 }]}>
       <View style={styles.leftRow}>
         {showBack ? (
           <Pressable
@@ -56,7 +57,7 @@ export function AppHeader({
         ) : null}
         <View style={styles.titleBlock}>
           {portalLabel ? (
-            <Text style={[styles.portalTag, { color: colors.primary }]} numberOfLines={1}>
+            <Text style={[styles.portalTag, { color: studentUI ? colors.primaryDark : colors.primary }]} numberOfLines={studentUI ? undefined : 1}>
               {portalLabel}
             </Text>
           ) : null}

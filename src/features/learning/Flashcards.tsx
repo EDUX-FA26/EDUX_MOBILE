@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '../../components/ui/Primitives';
+import { Button, InputField } from '../../components/ui/Primitives';
 import { ItemCard, ItemList, MutationError, WorkspaceScreen, useCopy } from '../../components/ui/WorkspaceScreen';
 import { FlashcardApi, type ReviewRating } from '../../services/api/learning.service';
 import { useSchoolStore } from '../../store/schoolStore';
@@ -69,7 +69,7 @@ export function FlashcardTest() {
   const client = useQueryClient();
   const submit = useMutation({ mutationFn: () => FlashcardApi.submitTest(testId,
     questions.map(q => ({ flashcard_id: q.id, answer: answers[q.id] ?? '' }))),
-    onSuccess: () => { void client.invalidateQueries({ queryKey: ['learning'] }); },
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['learning'] }); void client.invalidateQueries({ queryKey: ['flashcard-test', schoolId, testId] }); },
   });
   const finished = test.data?.status === 'submitted' || submit.isSuccess;
   const result = useQuery({ queryKey: ['flashcard-test-result', schoolId, testId],
@@ -78,11 +78,12 @@ export function FlashcardTest() {
     <MutationError error={submit.error || result.error} />
     {finished ? <ItemCard title={copy('Kết quả','Result')} detail={result.data ? String(result.data.score ?? '—') + ' · ' + String(result.data.percentage ?? '—') + '%' : undefined} /> : <>
       {questions.map(q => <ItemCard key={q.id} title={q.question}>
-        {(q.options ?? []).map((option, i) => {
+        {Array.isArray(q.options) && q.options.length ? q.options.map((option, i) => {
           const answer = typeof option === 'string' ? option : option.text ?? option.label ?? option.value ?? '';
           return <Button key={i} label={answer} multilineLabel disabled={submit.isPending || !answer}
             variant={answers[q.id] === answer ? 'primary' : 'secondary'} onPress={() => setAnswers(value => ({ ...value, [q.id]: answer }))} />;
-        })}
+        }) : <InputField value={answers[q.id] ?? ''} placeholder={copy('Nhập câu trả lời','Your answer')}
+          onChangeText={text => setAnswers(previous => ({ ...previous, [q.id]: text }))} />}
       </ItemCard>)}
       <Button label={copy('Nộp bài','Submit test')} disabled={!questions.length || questions.some(q => !answers[q.id])} loading={submit.isPending} onPress={() => submit.mutate()} />
     </>}

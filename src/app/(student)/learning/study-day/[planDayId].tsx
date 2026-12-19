@@ -1,3 +1,4 @@
+import { useCopy } from '../../../../components/ui/WorkspaceScreen';
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -6,7 +7,7 @@ import { Sparkles } from 'lucide-react-native';
 import { ScreenContainer } from '../../../../components/ui/ScreenContainer';
 import { AppHeader } from '../../../../components/ui/AppHeader';
 import { Badge, Button, Card } from '../../../../components/ui/Primitives';
-import { LoadingView } from '../../../../components/ui/StateViews';
+import { ErrorView, LoadingView } from '../../../../components/ui/StateViews';
 import { LearningApi } from '../../../../services/api/learning.service';
 import { useSchoolStore } from '../../../../store/schoolStore';
 import { useAppTheme } from '../../../../theme/ThemeProvider';
@@ -18,6 +19,7 @@ export default function StudentStudyDayScreen() {
   const queryClient = useQueryClient();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
+  const copy = useCopy();
 
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export default function StudentStudyDayScreen() {
   });
 
   const day = dayQuery.data?.data || dayQuery.data || {};
-  const isCompleted = day.status === 'completed' || day.status === 'submitted';
+  const isCompleted = day.submitted === true || day.status === 'completed' || day.status === 'submitted';
 
   const resultQuery = useQuery({
     queryKey: ['learning', 'study-day-result', currentTenant?.schoolId, planDayId],
@@ -44,6 +46,7 @@ export default function StudentStudyDayScreen() {
   });
 
   if (dayQuery.isLoading) return <LoadingView />;
+  if (dayQuery.isError) return <ErrorView message={extractApiErrorMessage(dayQuery.error)} onRetry={() => dayQuery.refetch()} />;
 
   const questions: Array<Record<string, unknown>> = Array.isArray(day.questions) ? day.questions : [];
 
@@ -69,7 +72,7 @@ export default function StudentStudyDayScreen() {
       }));
       await LearningApi.submitStudyPlanDay(planDayId, payload);
       await queryClient.invalidateQueries({ queryKey: ['learning'] });
-      Alert.alert('EDUTRACK', 'Đã nộp bài ngày học!');
+      Alert.alert('EDUTRACK', copy('Đã nộp bài ngày học!', 'Daily quiz submitted!'));
     } catch (err) {
       Alert.alert('Error', extractApiErrorMessage(err));
     } finally {
@@ -83,15 +86,15 @@ export default function StudentStudyDayScreen() {
   return (
     <ScreenContainer>
       <AppHeader
-        title={String(day.topic_name || day.title || 'Study Day')}
+        title={String(day.topicName || day.topic_name || day.title || 'Study Day')}
         showBack
       />
 
       {isCompleted && resultData ? (
         <Card highlighted>
-          <Badge label="Completed" tone="success" />
+          <Badge label={copy('Đã hoàn thành', 'Completed')} tone="success" />
           <Text style={{ fontSize: 22, fontWeight: '900', color: colors.primary }}>
-            Score: {String(resultData.score ?? 0)} / {String(resultData.total ?? questions.length)}
+            {copy('Số câu đúng', 'Correct answers')} · {String(resultData.correctAnswers ?? resultData.score ?? 0)} / {String(resultData.totalQuestions ?? resultData.total ?? questions.length)}
           </Text>
           {aiFeedback ? (
             <Text style={{ fontSize: 13, color: colors.textSecondary, lineHeight: 19 }}>
@@ -104,10 +107,10 @@ export default function StudentStudyDayScreen() {
       {questions.length === 0 ? (
         <Card>
           <Text style={{ fontSize: 14, color: colors.textSecondary }}>
-            Chưa có câu hỏi luyện tập cho ngày này.
+            {copy('Chưa có câu hỏi luyện tập cho ngày này.', 'No practice questions for this day yet.')}
           </Text>
           <Button
-            label="Tạo câu hỏi AI"
+            label={copy('Tạo câu hỏi AI','Generate questions')}
             icon={<Sparkles size={16} color="#FFFFFF" />}
             loading={busy === 'generate'}
             onPress={handleGenerateQuestions}
@@ -117,12 +120,12 @@ export default function StudentStudyDayScreen() {
         <View style={{ gap: SPACING.md }}>
           {questions.map((q, idx) => {
             const qid = String(q.id);
-            const opts = [
-              { key: 'A' as const, text: q.option_a || q.optionA },
-              { key: 'B' as const, text: q.option_b || q.optionB },
-              { key: 'C' as const, text: q.option_c || q.optionC },
-              { key: 'D' as const, text: q.option_d || q.optionD },
-            ].filter((o) => o.text);
+            const options = Array.isArray(q.options) ? q.options : [];
+            const opts = (['A', 'B', 'C', 'D'] as const).map((key, index) => {
+              const option = options.find(item => item?.key === key);
+              const legacy = q['option_' + key.toLowerCase()] ?? q['option' + key];
+              return { key, text: option?.text ?? (typeof options[index] === 'string' ? options[index] : legacy) };
+            }).filter(o => o.text);
             return (
               <Card key={qid}>
                 <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
@@ -153,7 +156,7 @@ export default function StudentStudyDayScreen() {
             );
           })}
           {!isCompleted ? (
-            <Button label="Nộp bài" loading={busy === 'submit'} onPress={handleSubmit} />
+            <Button label={copy('Nộp bài','Submit')} loading={busy === 'submit'} onPress={handleSubmit} />
           ) : null}
         </View>
       )}

@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Bell, Menu, Moon, Search, Sun, X } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLanguage } from '../../locales';
-import { useAppTheme } from '../../theme/ThemeProvider';
+import { StudentTheme, useAppTheme } from '../../theme/ThemeProvider';
 import { useAuthStore } from '../../store/authStore';
 import { useSchoolStore, type EffectiveAppRole } from '../../store/schoolStore';
 import { SemesterApi } from '../../services/api/admin.service';
@@ -19,6 +19,11 @@ import {
 } from './portalNavigation';
 
 export function PortalShell({ children, role }: { children: ReactNode; role: EffectiveAppRole }) {
+  const shell = <PortalFrame role={role}>{children}</PortalFrame>;
+  return role === 'student' ? <StudentTheme>{shell}</StudentTheme> : shell;
+}
+
+function PortalFrame({ children, role }: { children: ReactNode; role: EffectiveAppRole }) {
   const { width, fontScale } = useWindowDimensions();
   const { colors, isDark, toggleTheme } = useAppTheme();
   const { language, toggleLanguage, t } = useLanguage();
@@ -134,7 +139,7 @@ export function PortalShell({ children, role }: { children: ReactNode; role: Eff
         {wide && !wideMenuClosed ? <View style={[styles.sidebar, { borderRightColor: colors.border }]}>
           <Sidebar role={role} pathname={pathname} onSelect={go} footer={platform ? roleLabel : schoolName} />
         </View> : null}
-        <View style={[styles.content, { backgroundColor: isDark ? colors.background : '#fbf7f3' }]}>{children}</View>
+        <View style={[styles.content, { backgroundColor: isDark || role === 'student' ? colors.background : '#fbf7f3' }]}>{children}</View>
       </View>
     </SafeAreaView>
     <Modal visible={drawerOpen} animationType="fade" transparent onRequestClose={() => setMenu(undefined)}>

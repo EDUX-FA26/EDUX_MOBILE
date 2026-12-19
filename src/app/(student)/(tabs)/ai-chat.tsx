@@ -35,7 +35,7 @@ export default function StudentAiChatScreen() {
   const { user } = useAuthStore();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -100,11 +100,14 @@ export default function StudentAiChatScreen() {
 
   const handleCopy = async (content: string) => {
     await Clipboard.setStringAsync(content);
-    Alert.alert('EDUTRACK', 'Copied');
+    Alert.alert('EDUTRACK', language === 'vi' ? 'Đã sao chép' : 'Copied');
   };
 
   const handleClear = () => {
-    persistMessages([]);
+    Alert.alert(language === 'vi' ? 'Xóa lịch sử trò chuyện?' : 'Clear chat history?', '', [
+      { text:t.common.cancel, style:'cancel' },
+      { text:language === 'vi' ? 'Xóa' : 'Clear', style:'destructive', onPress:() => persistMessages([]) },
+    ]);
   };
 
   return (
@@ -115,7 +118,7 @@ export default function StudentAiChatScreen() {
         rightSlot={
           messages.length > 0 ? (
             <Pressable
-              onPress={handleClear}
+              disabled={sending} accessibilityLabel={language === 'vi' ? 'Xóa trò chuyện' : 'Clear chat'} onPress={handleClear}
               style={[styles.clearBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
             >
               <Trash2 size={16} color={colors.textMuted} />
@@ -124,9 +127,9 @@ export default function StudentAiChatScreen() {
         }
       />
 
-      <Card style={{ paddingVertical: 10 }}>
-        <Text style={{ fontSize: 11, color: colors.textMuted }}>{t.student.aiChatLocalNotice}</Text>
-      </Card>
+      <View>
+        <Text style={{ fontSize: 12, color: colors.textMuted }}>{t.student.aiChatLocalNotice}</Text>
+      </View>
 
       <FlatList
         ref={listRef}
@@ -136,7 +139,7 @@ export default function StudentAiChatScreen() {
         contentContainerStyle={{ gap: SPACING.sm, paddingBottom: 12 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         ListEmptyComponent={
-          <Card highlighted>
+          <Card>
             <View style={{ alignItems: 'center', gap: 8, paddingVertical: SPACING.lg }}>
               <Bot size={32} color={colors.accentAi} />
               <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
@@ -146,6 +149,13 @@ export default function StudentAiChatScreen() {
                 {t.student.aiChatWelcome}
               </Text>
             </View>
+            {(language === 'vi'
+              ? ['Tôi nên ôn tập môn nào hôm nay?', 'Giúp tôi lập kế hoạch cho tuần này']
+              : ['What should I review today?', 'Help me plan this week']).map(prompt =>
+              <Pressable key={prompt} accessibilityRole="button" onPress={() => setInput(prompt)}
+                style={{backgroundColor:colors.accentAiSoft, padding:14, borderRadius:14}}>
+                <Text style={{color:colors.accentAi, fontWeight:'600'}}>{prompt}</Text>
+              </Pressable>)}
           </Card>
         }
         renderItem={({ item }) => {

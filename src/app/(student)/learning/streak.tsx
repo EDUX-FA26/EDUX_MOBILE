@@ -1,3 +1,4 @@
+import { useCopy } from '../../../components/ui/WorkspaceScreen';
 import React, { useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +10,7 @@ import { EmptyView, LoadingView, StatTile } from '../../../components/ui/StateVi
 import { LearningApi } from '../../../services/api/learning.service';
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
+import { ApiErrorView } from '../../../components/ui/WorkspaceScreen';
 import { useLanguage } from '../../../locales';
 import { extractApiErrorMessage } from '../../../config/api';
 import { SPACING } from '../../../theme/tokens';
@@ -17,6 +19,7 @@ export default function StudentStreakScreen() {
   const queryClient = useQueryClient();
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
+  const copy = useCopy();
   const { t } = useLanguage();
   const [recoveringId, setRecoveringId] = useState<string | null>(null);
 
@@ -27,7 +30,10 @@ export default function StudentStreakScreen() {
 
   const heatmapQuery = useQuery({
     queryKey: ['learning', 'heatmap', currentTenant?.schoolId],
-    queryFn: () => LearningApi.getHeatmap({ days: 60 }),
+    queryFn: () => LearningApi.getHeatmap({
+      startDate: new Date(Date.now() + (7 - 59 * 24) * 3600000).toISOString().slice(0, 10),
+      endDate: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10),
+    }),
   });
 
   if (streakQuery.isLoading) return <LoadingView />;
@@ -51,7 +57,7 @@ export default function StudentStreakScreen() {
     try {
       await LearningApi.recoverStreak(subjectId);
       await queryClient.invalidateQueries({ queryKey: ['learning', 'streak'] });
-      Alert.alert('EDUTRACK', 'Đã khôi phục chuỗi học tập!');
+      Alert.alert('EDUTRACK', copy('Đã khôi phục chuỗi học tập!', 'Streak restored!'));
     } catch (err) {
       Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
     } finally {
@@ -68,16 +74,18 @@ export default function StudentStreakScreen() {
       }}
     >
       <AppHeader title={t.student.streak} showBack />
+      {streakQuery.isError ? <ApiErrorView error={streakQuery.error} onRetry={() => void streakQuery.refetch()} /> : null}
+      {heatmapQuery.isError ? <ApiErrorView error={heatmapQuery.error} onRetry={() => void heatmapQuery.refetch()} /> : null}
 
       <View style={{ flexDirection: 'row', gap: SPACING.md }}>
-        <StatTile label="Active Streak Sum" value={totalCurrent} accent={colors.warning} />
-        <StatTile label="Best Streak" value={maxStreak} accent={colors.primary} />
+        <StatTile label={copy('Tổng chuỗi hiện tại', 'Active Streak Sum')} value={totalCurrent} accent={colors.warning} />
+        <StatTile label={copy('Chuỗi dài nhất', 'Best Streak')} value={maxStreak} accent={colors.primary} />
       </View>
 
       {Array.isArray(heatmap) && heatmap.length > 0 ? (
         <Card>
           <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
-            Activity Heatmap (Last 60 days)
+            {copy('Hoạt động trong 60 ngày qua', 'Activity over the last 60 days')}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
             {heatmap.slice(-60).map((d, i) => {
@@ -105,20 +113,21 @@ export default function StudentStreakScreen() {
         <View style={{ gap: SPACING.sm }}>
           {streaks.map((s, idx) => {
             const sid = String(s.subject_id || s.subjectId || idx);
-            const canRecover = Boolean(s.can_recover || s.recoverable);
+            const missedDay = new Date(streakQuery.dataUpdatedAt + (7 - 48) * 3600000).toISOString().slice(0, 10);
+            const canRecover = Boolean((s.lastActivityDate === missedDay && Number(s.recoveryRemaining) > 0) || s.status === 'broken_recoverable' || s.can_recover || s.recoverable);
             return (
               <Card key={sid}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
                   <Flame size={22} color={colors.warning} />
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
-                      {String(s.subject_name || s.subject_code || 'Subject')}
+                      {String(s.subjectName || s.subjectCode || s.subject_name || s.subject_code || 'Subject')}
                     </Text>
                     <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                      Current: {String(s.current_streak ?? 0)} days • Best: {String(s.longest_streak ?? 0)} days
+                      {copy('Hiện tại', 'Current')} · {String(s.currentStreak ?? s.current_streak ?? 0)} {copy('ngày • Kỷ lục','days • Best')} · {String(s.longestStreak ?? s.longest_streak ?? 0)} {copy('ngày','days')}
                     </Text>
                   </View>
-                  <Badge label={`${String(s.current_streak ?? 0)}d`} tone="warning" />
+                  <Badge label={`${String(s.currentStreak ?? s.current_streak ?? 0)}d`} tone="warning" />
                 </View>
                 {canRecover ? (
                   <Button

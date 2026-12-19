@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, Text, View } from 'react-native';
+import { Alert, AppState, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, CheckCircle2, Pause, Play, Plus, Timer } from 'lucide-react-native';
 import { router } from 'expo-router';
@@ -105,17 +105,17 @@ export default function StudentFocusRoomScreen() {
       {currentQuery.isError ? <ApiErrorView error={currentQuery.error} onRetry={() => void currentQuery.refetch()} /> : null}
       <MutationError error={actionError} />
 
-      <Card highlighted>
+      <Card style={{backgroundColor: '#172D54', borderColor: '#315389', borderRadius: 24}}>
         <View style={{ alignItems: 'center', gap: 12, paddingVertical: 16 }}>
-          <Timer size={32} color={colors.primary} />
+          <Timer size={32} color="#FFB677" />
           <Badge
             label={!session ? copy('Sẵn sàng', 'Ready') : running ? phaseLabel : copy('Đã tạm dừng', 'Paused')}
             tone={running ? 'success' : 'neutral'}
           />
-          <Text style={{ fontSize: 44, fontWeight: '900', color: colors.text }}>
+          <Text style={{ fontSize: 54, fontVariant: ['tabular-nums'], fontWeight: '800', color: '#FFFFFF' }}>
             {timer ? formatClock(timer.seconds) : preferredMinutes ? formatClock(preferredMinutes * 60) : '—'}
           </Text>
-          <Text style={{ fontSize: 12, color: colors.textMuted }}>
+          <Text style={{ fontSize: 14, textAlign: 'center', color: '#DFEAFE' }}>
             {timer?.waitingForNextPhase ? copy('Đang đồng bộ pha tiếp theo…', 'Syncing the next phase…') : phaseLabel}
           </Text>
         </View>
@@ -165,6 +165,11 @@ export default function StudentFocusRoomScreen() {
               loading={busy}
               onPress={() => runAction(() => FocusApi.finishSession(String(session.id)))}
             />
+            <Button variant="secondary" disabled={busy} label={copy('Hủy phiên', 'Cancel session')}
+              onPress={() => Alert.alert(copy('Hủy phiên tập trung?', 'Cancel this session?'), '', [
+                { text: copy('Quay lại', 'Back'), style: 'cancel' },
+                { text: copy('Hủy phiên', 'Cancel session'), style: 'destructive', onPress: () => runAction(() => FocusApi.cancelSession(session.id)) },
+              ])} />
           </View>
         )}
       </Card>

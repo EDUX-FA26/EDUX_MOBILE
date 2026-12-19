@@ -18,8 +18,10 @@ export const portalNavigation: Record<EffectiveAppRole, { core: PortalItem[]; ex
   student: {
     core: [
       home('student'),
+      item('/(student)/(tabs)/learning', 'Góc học tập', 'Learning hub', BookOpen),
+      item('/(student)/submissions', 'Bài nộp của tôi', 'My submissions', ClipboardCheck, ['/versions']),
       item('/(student)/learning/focus', 'Phòng học tập trung', 'Focus room', Headphones),
-      item('/(student)/learning/study-planner', 'Học tập cá nhân', 'Personalized learning', Sparkles, ['/learning/day']),
+      item('/(student)/learning/study-planner', 'Học tập cá nhân', 'Personalized learning', Sparkles, ['/learning/day', '/learning/study-day', '/learning/results']),
       item('/(student)/(tabs)/classes', 'Lớp học', 'Classes', BookOpen, ['/assignments', '/materials']),
       item('/(student)/learning/streak', 'Chuỗi học tập', 'Learning streak', Flame),
       item('/(student)/flashcards', 'Flashcard', 'Flashcards', BookMarked),

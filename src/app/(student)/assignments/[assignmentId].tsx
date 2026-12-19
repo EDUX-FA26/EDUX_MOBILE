@@ -24,6 +24,7 @@ import { downloadAndShareFile, pickDocumentAsset } from '../../../utils/fileHelp
 import { useSchoolStore } from '../../../store/schoolStore';
 import { useAppTheme } from '../../../theme/ThemeProvider';
 import { useLanguage } from '../../../locales';
+import { GradingApi } from '../../../services/api/grading.service';
 import { extractApiErrorMessage } from '../../../config/api';
 import { SPACING } from '../../../theme/tokens';
 
@@ -35,6 +36,7 @@ export default function StudentAssignmentDetailScreen() {
   const { currentTenant } = useSchoolStore();
   const { colors } = useAppTheme();
   const { language, t } = useLanguage();
+  const vi = language === 'vi';
 
   const [tab, setTab] = useState<'submit' | 'ai_audit' | 'result'>('submit');
   const [noAiUsedEdit, setNoAiUsed] = useState<boolean>();
@@ -56,7 +58,7 @@ export default function StudentAssignmentDetailScreen() {
     enabled: Boolean(assignmentId),
   });
 
-  if (assignQuery.isLoading || subQuery.isLoading) return <LoadingView />;
+
 
   const assignment = assignQuery.data?.data || assignQuery.data || {};
   const submission = subQuery.data;
@@ -67,10 +69,21 @@ export default function StudentAssignmentDetailScreen() {
   const isGraded = !isResubmitRequested && subStatus !== 'resubmitted' && submission?.needs_regrade !== true &&
     (subStatus === 'graded' || subStatus === 'published' || (score != null && submission?.is_published !== false));
 
+  const grade = useQuery({
+    queryKey: ['student', currentTenant?.schoolId, 'grade', submission?.grade_id],
+    queryFn: () => GradingApi.getGrade(submission.grade_id),
+    enabled: tab === 'result' && isGraded && submission?.is_published !== false && Boolean(submission?.grade_id),
+  });
+  const resources = useQuery({
+    queryKey: ['student', currentTenant?.schoolId, 'assignment-materials', assignmentId],
+    queryFn: () => AssignmentApi.getAssignmentMaterials(assignmentId),
+    enabled: assignQuery.isSuccess && !assignment.materials?.length,
+  });
+  if (assignQuery.isLoading || subQuery.isLoading) return <LoadingView />;
   const materials: Array<Record<string, unknown>> =
     Array.isArray(assignment.materials) && assignment.materials.length > 0
       ? assignment.materials
-      : Array.isArray(assignment.attachments)
+      : resources.data?.data?.length ? resources.data.data : Array.isArray(assignment.attachments)
         ? assignment.attachments
         : [];
 
@@ -210,7 +223,7 @@ export default function StudentAssignmentDetailScreen() {
   };
 
   const handleSubmitFinal = () => {
-    Alert.alert(t.student.submitFinal, 'Xác nhận nộp bài chính thức tới giảng viên?', [
+    Alert.alert(t.student.submitFinal, vi ? 'Xác nhận nộp bài chính thức tới giảng viên?' : 'Submit your final work to the lecturer?', [
       { text: t.common.cancel, style: 'cancel' },
       {
         text: t.common.confirm,
@@ -232,7 +245,7 @@ export default function StudentAssignmentDetailScreen() {
             await queryClient.invalidateQueries({ queryKey: ['submission', 'mine', currentTenant?.schoolId, assignmentId] });
             await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             await queryClient.invalidateQueries({ queryKey: ['student', 'submissions', currentTenant?.schoolId] });
-            Alert.alert('EDUTRACK', 'Đã nộp bài thành công!');
+            Alert.alert('EDUTRACK', vi ? 'Đã nộp bài thành công!' : 'Assignment submitted!');
           } catch (err) {
             Alert.alert(t.common.errorGeneric, extractApiErrorMessage(err));
           } finally {
@@ -249,6 +262,8 @@ export default function StudentAssignmentDetailScreen() {
       onRefresh={() => {
         assignQuery.refetch();
         subQuery.refetch();
+        if (grade.isEnabled) void grade.refetch();
+        if (resources.isEnabled) void resources.refetch();
       }}
     >
       <AppHeader
@@ -261,6 +276,8 @@ export default function StudentAssignmentDetailScreen() {
         <ErrorView message={extractApiErrorMessage(assignQuery.error)} onRetry={() => assignQuery.refetch()} />
       ) : null}
 
+      {resources.isError ? <ErrorView message={extractApiErrorMessage(resources.error)} onRetry={() => resources.refetch()} /> : null}
+      {tab === 'result' && grade.isError ? <ErrorView message={extractApiErrorMessage(grade.error)} onRetry={() => grade.refetch()} /> : null}
       {subQuery.isError ? <ErrorView message={extractApiErrorMessage(subQuery.error)} onRetry={() => subQuery.refetch()} /> : null}
 
       {isResubmitRequested ? (
@@ -274,10 +291,10 @@ export default function StudentAssignmentDetailScreen() {
 
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Badge label={submission?.status ? String(submission.status) : 'Not Submitted'} tone={isGraded ? 'success' : 'primary'} />
+          <Badge label={submission?.status ? String(submission.status) : (vi ? 'Chưa nộp' : 'Not submitted')} tone={isGraded ? 'success' : 'primary'} />
           {assignment.deadline ? (
             <Text style={{ fontSize: 12, color: colors.textMuted }}>
-              Due: {new Date(String(assignment.deadline)).toLocaleString()}
+              {vi ? 'Hạn nộp' : 'Due'} · {new Date(String(assignment.deadline)).toLocaleString(vi ? 'vi-VN' : 'en-US')}
             </Text>
           ) : null}
         </View>
@@ -298,6 +315,8 @@ export default function StudentAssignmentDetailScreen() {
         ))}
       </Card>
 
+      <Button variant="secondary" label={language === 'vi' ? 'Phiên bản bài nộp và so sánh' : 'Submission versions and comparison'}
+        onPress={() => router.push({ pathname: '/(student)/versions', params: { assignmentId } } as never)} />
       <ChipBar
         selectedKey={tab}
         onSelect={(k) => setTab(k as typeof tab)}
@@ -329,7 +348,7 @@ export default function StudentAssignmentDetailScreen() {
 
           {serverFiles.length > 0 ? (
             <View style={[styles.fileBox, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
-              <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.text }} numberOfLines={1}>
+              <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.text }}>
                 {String(serverFiles[0].name || serverFiles[0].filename || 'Uploaded File')}
               </Text>
               <Pressable onPress={handleRemoveDraftFile} disabled={busyAction !== null}>
@@ -395,7 +414,7 @@ export default function StudentAssignmentDetailScreen() {
             </Text>
 
             <InputField
-              label="AI Tool (ChatGPT, Claude, Copilot...)"
+              label={vi ? 'Công cụ AI' : 'AI tool'}
               placeholder="ChatGPT / Claude / Gemini"
               value={currentDimValue.tool}
               onChangeText={(v) => updateDimension('tool', v)}
@@ -411,31 +430,31 @@ export default function StudentAssignmentDetailScreen() {
             />
 
             <InputField
-              label="Prompt đã sử dụng"
-              placeholder="Nhập prompt bạn đã gửi cho AI..."
+              label={vi ? 'Prompt đã sử dụng' : 'Prompt used'}
+              placeholder={vi ? 'Nhập prompt bạn đã gửi cho AI...' : 'Enter your prompt…'}
               multiline
               value={currentDimValue.prompt}
               onChangeText={(v) => updateDimension('prompt', v)}
             />
 
             <InputField
-              label="Tóm tắt phản hồi của AI"
-              placeholder="AI đã gợi ý gì?"
+              label={vi ? 'Tóm tắt phản hồi của AI' : 'AI response summary'}
+              placeholder={vi ? 'AI đã gợi ý gì?' : 'What did the AI suggest?'}
               multiline
               value={currentDimValue.response}
               onChangeText={(v) => updateDimension('response', v)}
             />
 
             <InputField
-              label="Phản tư & chỉnh sửa của sinh viên (Reflection)"
-              placeholder="Bạn đã kiểm chứng và chỉnh sửa kết quả AI thế nào?"
+              label={vi ? 'Phản tư & chỉnh sửa của sinh viên (Reflection)' : 'Reflection and edits'}
+              placeholder={vi ? 'Bạn đã kiểm chứng và chỉnh sửa kết quả AI thế nào?' : 'How did you verify and edit the response?'}
               multiline
               value={currentDimValue.reflection}
               onChangeText={(v) => updateDimension('reflection', v)}
             />
 
             <Button
-              label={t.common.save + ' Draft AI'}
+              label={vi ? 'Lưu bản nháp khai báo AI' : 'Save AI disclosure draft'}
               variant="secondary"
               loading={busyAction === 'save-decl'}
               onPress={() => handleSaveDeclarations(false)}
@@ -473,10 +492,10 @@ export default function StudentAssignmentDetailScreen() {
           {isGraded ? (
             <>
               <Text style={{ fontSize: 28, fontWeight: '900', color: colors.primary }}>
-                {String(score ?? '—')} / {String(submission?.max_score ?? assignment.max_score ?? '—')}
+                {String(grade.data?.data?.score ?? score ?? '—')} / {String(grade.data?.data?.max_score ?? submission?.max_score ?? assignment.max_score ?? '—')}
               </Text>
               <Text style={{ fontSize: 14, color: colors.textSecondary }}>
-                {String(submission?.feedback || 'Đã chấm điểm.')}
+                {String(grade.data?.data?.feedback || submission?.feedback || 'Đã chấm điểm.')}
               </Text>
               <Button
                 label={t.student.studyPlanner}
@@ -486,7 +505,7 @@ export default function StudentAssignmentDetailScreen() {
             </>
           ) : (
             <Text style={{ fontSize: 13, color: colors.textMuted }}>
-              {submission ? 'Bài nộp đang chờ giảng viên chấm điểm.' : 'Bạn chưa nộp bài tập này.'}
+              {submission ? (vi ? 'Bài nộp đang chờ giảng viên chấm điểm.' : 'Awaiting grading.') : (vi ? 'Bạn chưa nộp bài tập này.' : 'No submission yet.')}
             </Text>
           )}
         </Card>
